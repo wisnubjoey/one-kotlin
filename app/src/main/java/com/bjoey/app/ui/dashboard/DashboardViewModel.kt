@@ -10,6 +10,7 @@ import com.bjoey.app.data.local.entity.DiningOrderEntity
 import com.bjoey.app.data.local.entity.DiningOrderItemEntity
 import com.bjoey.app.data.local.entity.DiningOrderWithItems
 import com.bjoey.app.data.local.entity.OrderStatus
+import com.bjoey.app.data.local.entity.TAKE_AWAY_TABLE_ID
 import com.bjoey.app.ui.settings.menu.MenuCategory
 import com.bjoey.app.ui.settings.menu.MenuItem
 import kotlinx.coroutines.CoroutineDispatcher
@@ -29,7 +30,8 @@ import kotlin.math.roundToLong
 enum class TableFilter {
     ALL,
     AVAILABLE,
-    OCCUPIED
+    OCCUPIED,
+    TAKE_AWAY
 }
 
 data class TableSlotUi(
@@ -65,7 +67,8 @@ data class CompletedReceiptUi(
     val taxAmount: Long,
     val grandTotal: Long,
     val cashReceived: Long?,
-    val changeAmount: Long?
+    val changeAmount: Long?,
+    val isTakeAway: Boolean = false
 )
 
 sealed interface DashboardStage {
@@ -78,7 +81,9 @@ sealed interface DashboardStage {
         val existingOrderId: String?,
         val existingOrderNumber: Int?,
         val originalGuestCount: Int?,
-        val originalCreatedAt: Long?
+        val originalCreatedAt: Long?,
+        val isTakeAway: Boolean = false,
+        val customerName: String = ""
     ) : DashboardStage {
         val isExistingOrder: Boolean get() = existingOrderId != null
     }
@@ -147,6 +152,7 @@ class DashboardViewModel(
                 TableFilter.ALL -> true
                 TableFilter.AVAILABLE -> !slot.isOccupied
                 TableFilter.OCCUPIED -> slot.isOccupied
+                TableFilter.TAKE_AWAY -> false
             }
             val matchesQuery = trimmed.isEmpty() || slot.name.contains(trimmed, ignoreCase = true)
             matchesFilter && matchesQuery
@@ -164,6 +170,14 @@ class DashboardViewModel(
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = emptyList()
         )
+
+    val pendingVerificationOrders: StateFlow<List<DiningOrderWithItems>> =
+        orderDao.observeWaitingVerificationOrdersWithItems()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = emptyList()
+            )
 
     val categories: StateFlow<List<MenuCategory>> = menuDao.observeCategories()
         .map { entities -> entities.map { MenuCategory(id = it.id, name = it.name) } }
@@ -245,6 +259,12 @@ class DashboardViewModel(
     private val _isProcessingOrder = MutableStateFlow(false)
     val isProcessingOrder: StateFlow<Boolean> = _isProcessingOrder.asStateFlow()
 
+    private val _selectedPaymentMethod = MutableStateFlow("Cash")
+    val selectedPaymentMethod: StateFlow<String> = _selectedPaymentMethod.asStateFlow()
+
+    private val _selectedVerificationOrder = MutableStateFlow<DiningOrderWithItems?>(null)
+    val selectedVerificationOrder: StateFlow<DiningOrderWithItems?> = _selectedVerificationOrder.asStateFlow()
+
     fun onTableSearchQueryChange(query: String) {
         _tableSearchQuery.value = query
     }
@@ -292,6 +312,36 @@ class DashboardViewModel(
             originalGuestCount = null,
             originalCreatedAt = null
         )
+    }
+
+    fun startTakeAwayOrder() {
+        _pendingGuestCountTable.value = null
+        _menuSearchQuery.value = ""
+        _selectedCategoryId.value = null
+        _draftCart.value = emptyMap()
+        originalItemsSnapshot = emptyMap()
+        _selectedPaymentMethod.value = "Cash"
+        _stage.value = DashboardStage.MenuOrder(
+            tableId = TAKE_AWAY_TABLE_ID,
+            tableName = "Take Away",
+            guestCount = 1,
+            existingOrderId = null,
+            existingOrderNumber = null,
+            originalGuestCount = null,
+            originalCreatedAt = null,
+            isTakeAway = true,
+            customerName = ""
+        )
+    }
+
+    fun onTakeAwayCustomerNameChange(name: String) {
+        val current = _stage.value as? DashboardStage.MenuOrder ?: return
+        if (!current.isTakeAway) return
+        _stage.value = current.copy(customerName = name.take(40))
+    }
+
+    fun onPaymentMethodSelected(method: String) {
+        _selectedPaymentMethod.value = method
     }
 
     private fun enterExistingOrder(slot: TableSlotUi, activeOrder: DiningOrderWithItems) {
@@ -485,6 +535,18 @@ class DashboardViewModel(
         _isProcessingOrder.value = true
         viewModelScope.launch {
             try {
+                val resolvedTableName = if (currentStage.isTakeAway) {
+                    val trimmedName = currentStage.customerName.trim()
+                    if (trimmedName.isNotEmpty()) "Take Away • $trimmedName" else "Take Away"
+                } else {
+                    currentStage.tableName
+                }
+                val resolvedStatus = if (currentStage.isTakeAway) {
+                    OrderStatus.WAITING_VERIFICATION
+                } else {
+                    OrderStatus.PAID
+                }
+
                 val resolvedOrderNumber = withContext(ioDispatcher) {
                     val now = System.currentTimeMillis()
                     val orderId = currentStage.existingOrderId ?: UUID.randomUUID().toString()
@@ -494,10 +556,10 @@ class DashboardViewModel(
                         id = orderId,
                         orderNumber = orderNumber,
                         tableId = currentStage.tableId,
-                        tableName = currentStage.tableName,
+                        tableName = resolvedTableName,
                         guestCount = currentStage.guestCount,
                         shiftSessionId = shiftSessionId,
-                        status = OrderStatus.PAID,
+                        status = resolvedStatus,
                         paymentMethod = paymentMethod,
                         subtotal = totals.subtotal,
                         taxAmount = totals.taxAmount,
@@ -506,7 +568,7 @@ class DashboardViewModel(
                         changeAmount = changeAmount,
                         createdAt = currentStage.originalCreatedAt ?: now,
                         updatedAt = now,
-                        closedAt = now
+                        closedAt = if (currentStage.isTakeAway) null else now
                     )
 
                     val itemEntities = cartItems.map { item ->
@@ -528,7 +590,7 @@ class DashboardViewModel(
                 _showPaymentDialog.value = false
                 _completedReceipt.value = CompletedReceiptUi(
                     orderNumber = resolvedOrderNumber,
-                    tableName = currentStage.tableName,
+                    tableName = resolvedTableName,
                     guestCount = currentStage.guestCount,
                     paymentMethod = paymentMethod,
                     items = cartItems,
@@ -536,7 +598,8 @@ class DashboardViewModel(
                     taxAmount = totals.taxAmount,
                     grandTotal = totals.grandTotal,
                     cashReceived = effectiveCashReceived,
-                    changeAmount = changeAmount
+                    changeAmount = changeAmount,
+                    isTakeAway = currentStage.isTakeAway
                 )
             } finally {
                 _isProcessingOrder.value = false
@@ -547,6 +610,31 @@ class DashboardViewModel(
     fun dismissReceiptAndReturnToTables() {
         _completedReceipt.value = null
         resetToTableGrid()
+    }
+
+    fun openVerificationDialog(order: DiningOrderWithItems) {
+        _selectedVerificationOrder.value = order
+    }
+
+    fun dismissVerificationDialog() {
+        _selectedVerificationOrder.value = null
+    }
+
+    fun confirmVerifyTakeAwayOrder(orderId: String) {
+        if (_isProcessingOrder.value) return
+        _isProcessingOrder.value = true
+        viewModelScope.launch {
+            try {
+                withContext(ioDispatcher) {
+                    orderDao.markOrderVerified(orderId, System.currentTimeMillis())
+                }
+                if (_selectedVerificationOrder.value?.order?.id == orderId) {
+                    _selectedVerificationOrder.value = null
+                }
+            } finally {
+                _isProcessingOrder.value = false
+            }
+        }
     }
 
     fun openCancelOrderDialog() {
@@ -584,6 +672,7 @@ class DashboardViewModel(
         originalItemsSnapshot = emptyMap()
         _menuSearchQuery.value = ""
         _selectedCategoryId.value = null
+        _selectedPaymentMethod.value = "Cash"
         _showEditGuestCountDialog.value = false
         _showPaymentDialog.value = false
         _showCancelOrderDialog.value = false
