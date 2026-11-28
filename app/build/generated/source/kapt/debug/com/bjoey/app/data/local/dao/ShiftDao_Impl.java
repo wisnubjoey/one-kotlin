@@ -114,7 +114,7 @@ public final class ShiftDao_Impl implements ShiftDao {
 
   @Override
   public Object insertShifts(final List<ShiftEntity> shifts,
-      final Continuation<? super Unit> arg1) {
+      final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
@@ -128,12 +128,12 @@ public final class ShiftDao_Impl implements ShiftDao {
           __db.endTransaction();
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
   public Object insertSession(final ShiftSessionEntity session,
-      final Continuation<? super Unit> arg1) {
+      final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
@@ -147,11 +147,12 @@ public final class ShiftDao_Impl implements ShiftDao {
           __db.endTransaction();
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
-  public Object markSessionAsSynced(final String sessionId, final Continuation<? super Unit> arg1) {
+  public Object markSessionAsSynced(final String sessionId,
+      final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
@@ -176,11 +177,12 @@ public final class ShiftDao_Impl implements ShiftDao {
           __preparedStmtOfMarkSessionAsSynced.release(_stmt);
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
-  public Object closeOpenSessions(final long closedAt, final Continuation<? super Unit> arg1) {
+  public Object closeOpenSessions(final long closedAt,
+      final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
@@ -201,11 +203,11 @@ public final class ShiftDao_Impl implements ShiftDao {
           __preparedStmtOfCloseOpenSessions.release(_stmt);
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
-  public Object countShifts(final Continuation<? super Integer> arg0) {
+  public Object countShifts(final Continuation<? super Integer> $completion) {
     final String _sql = "SELECT COUNT(*) FROM shifts";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 0);
     final CancellationSignal _cancellationSignal = DBUtil.createCancellationSignal();
@@ -233,12 +235,12 @@ public final class ShiftDao_Impl implements ShiftDao {
           _statement.release();
         }
       }
-    }, arg0);
+    }, $completion);
   }
 
   @Override
   public Object findActiveShiftByPin(final String pin,
-      final Continuation<? super ShiftEntity> arg1) {
+      final Continuation<? super ShiftEntity> $completion) {
     final String _sql = "SELECT * FROM shifts WHERE pin = ? AND isActive = 1 LIMIT 1";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
     int _argIndex = 1;
@@ -288,7 +290,7 @@ public final class ShiftDao_Impl implements ShiftDao {
           _statement.release();
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @NonNull

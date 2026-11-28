@@ -211,7 +211,7 @@ private fun HistorySearchField(
         shape = RoundedCornerShape(10.dp),
         placeholder = {
             Text(
-                text = "Cari #ORD, nama meja, menu, atau metode bayar...",
+                text = "Cari #ORD, meja, shift, menu, atau metode bayar...",
                 color = HistoryColors.TextSecondary,
                 fontSize = 14.sp
             )
@@ -428,6 +428,8 @@ private fun HistoryOrderCard(
                 OrderStatusBadge(status = entry.status)
             }
 
+            ShiftBadge(label = entry.shiftLabel)
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -490,6 +492,24 @@ private fun HistoryOrderCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ShiftBadge(label: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(HistoryColors.BadgeBackground)
+            .border(1.dp, HistoryColors.BorderDefault, RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = HistoryColors.PrimaryAccent
+        )
     }
 }
 

@@ -82,6 +82,8 @@ sealed interface DashboardStage {
         val existingOrderNumber: Int?,
         val originalGuestCount: Int?,
         val originalCreatedAt: Long?,
+        val existingShiftSessionId: String? = null,
+        val existingShiftName: String? = null,
         val isTakeAway: Boolean = false,
         val customerName: String = ""
     ) : DashboardStage {
@@ -365,7 +367,9 @@ class DashboardViewModel(
             existingOrderId = activeOrder.order.id,
             existingOrderNumber = activeOrder.order.orderNumber,
             originalGuestCount = activeOrder.order.guestCount,
-            originalCreatedAt = activeOrder.order.createdAt
+            originalCreatedAt = activeOrder.order.createdAt,
+            existingShiftSessionId = activeOrder.order.shiftSessionId,
+            existingShiftName = activeOrder.order.shiftName
         )
     }
 
@@ -446,10 +450,13 @@ class DashboardViewModel(
         resetToTableGrid()
     }
 
-    fun submitOrder(shiftSessionId: String) {
+    fun submitOrder(shiftSessionId: String, shiftName: String) {
         val currentStage = _stage.value as? DashboardStage.MenuOrder ?: return
         val cartItems = _draftCart.value.values.toList()
         if (cartItems.isEmpty() || _isProcessingOrder.value) return
+
+        val resolvedShiftSessionId = currentStage.existingShiftSessionId ?: shiftSessionId
+        val resolvedShiftName = currentStage.existingShiftName ?: shiftName
 
         _isProcessingOrder.value = true
         viewModelScope.launch {
@@ -466,7 +473,8 @@ class DashboardViewModel(
                         tableId = currentStage.tableId,
                         tableName = currentStage.tableName,
                         guestCount = currentStage.guestCount,
-                        shiftSessionId = shiftSessionId,
+                        shiftSessionId = resolvedShiftSessionId,
+                        shiftName = resolvedShiftName,
                         status = OrderStatus.OPEN,
                         paymentMethod = null,
                         subtotal = totals.subtotal,
@@ -512,6 +520,7 @@ class DashboardViewModel(
 
     fun confirmPayment(
         shiftSessionId: String,
+        shiftName: String,
         paymentMethod: String,
         cashReceived: Long?
     ) {
@@ -519,6 +528,8 @@ class DashboardViewModel(
         val cartItems = _draftCart.value.values.toList()
         if (cartItems.isEmpty() || _isProcessingOrder.value) return
 
+        val resolvedShiftSessionId = currentStage.existingShiftSessionId ?: shiftSessionId
+        val resolvedShiftName = currentStage.existingShiftName ?: shiftName
         val totals = calculateOrderTotals(cartItems)
         val effectiveCashReceived: Long?
         val changeAmount: Long?
@@ -558,7 +569,8 @@ class DashboardViewModel(
                         tableId = currentStage.tableId,
                         tableName = resolvedTableName,
                         guestCount = currentStage.guestCount,
-                        shiftSessionId = shiftSessionId,
+                        shiftSessionId = resolvedShiftSessionId,
+                        shiftName = resolvedShiftName,
                         status = resolvedStatus,
                         paymentMethod = paymentMethod,
                         subtotal = totals.subtotal,

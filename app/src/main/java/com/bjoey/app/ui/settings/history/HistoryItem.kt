@@ -63,6 +63,7 @@ data class OrderHistoryEntry(
     val tableId: String,
     val tableName: String,
     val guestCount: Int,
+    val shiftName: String,
     val status: String,
     val paymentMethod: String?,
     val subtotal: Long,
@@ -77,6 +78,7 @@ data class OrderHistoryEntry(
 ) {
     val totalItemQuantity: Int get() = items.sumOf { it.quantity }
     val displayOrderNumber: String get() = formatHistoryOrderNumber(orderNumber)
+    val shiftLabel: String get() = shiftName.ifBlank { "Shift Tidak Diketahui" }
 }
 
 data class HistorySummary(
@@ -94,6 +96,7 @@ fun DiningOrderWithItems.toHistoryEntry(): OrderHistoryEntry {
         tableId = order.tableId,
         tableName = order.tableName,
         guestCount = order.guestCount,
+        shiftName = order.shiftName,
         status = order.status,
         paymentMethod = order.paymentMethod,
         subtotal = order.subtotal,

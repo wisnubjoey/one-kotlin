@@ -60,7 +60,7 @@ public final class OrderDao_Impl implements OrderDao {
       @Override
       @NonNull
       protected String createQuery() {
-        return "INSERT OR REPLACE INTO `dining_orders` (`id`,`orderNumber`,`tableId`,`tableName`,`guestCount`,`shiftSessionId`,`status`,`paymentMethod`,`subtotal`,`taxAmount`,`grandTotal`,`cashReceived`,`changeAmount`,`createdAt`,`updatedAt`,`closedAt`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        return "INSERT OR REPLACE INTO `dining_orders` (`id`,`orderNumber`,`tableId`,`tableName`,`guestCount`,`shiftSessionId`,`shiftName`,`status`,`paymentMethod`,`subtotal`,`taxAmount`,`grandTotal`,`cashReceived`,`changeAmount`,`createdAt`,`updatedAt`,`closedAt`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
       }
 
       @Override
@@ -88,35 +88,40 @@ public final class OrderDao_Impl implements OrderDao {
         } else {
           statement.bindString(6, entity.getShiftSessionId());
         }
-        if (entity.getStatus() == null) {
+        if (entity.getShiftName() == null) {
           statement.bindNull(7);
         } else {
-          statement.bindString(7, entity.getStatus());
+          statement.bindString(7, entity.getShiftName());
         }
-        if (entity.getPaymentMethod() == null) {
+        if (entity.getStatus() == null) {
           statement.bindNull(8);
         } else {
-          statement.bindString(8, entity.getPaymentMethod());
+          statement.bindString(8, entity.getStatus());
         }
-        statement.bindLong(9, entity.getSubtotal());
-        statement.bindLong(10, entity.getTaxAmount());
-        statement.bindLong(11, entity.getGrandTotal());
-        if (entity.getCashReceived() == null) {
-          statement.bindNull(12);
+        if (entity.getPaymentMethod() == null) {
+          statement.bindNull(9);
         } else {
-          statement.bindLong(12, entity.getCashReceived());
+          statement.bindString(9, entity.getPaymentMethod());
         }
-        if (entity.getChangeAmount() == null) {
+        statement.bindLong(10, entity.getSubtotal());
+        statement.bindLong(11, entity.getTaxAmount());
+        statement.bindLong(12, entity.getGrandTotal());
+        if (entity.getCashReceived() == null) {
           statement.bindNull(13);
         } else {
-          statement.bindLong(13, entity.getChangeAmount());
+          statement.bindLong(13, entity.getCashReceived());
         }
-        statement.bindLong(14, entity.getCreatedAt());
-        statement.bindLong(15, entity.getUpdatedAt());
-        if (entity.getClosedAt() == null) {
-          statement.bindNull(16);
+        if (entity.getChangeAmount() == null) {
+          statement.bindNull(14);
         } else {
-          statement.bindLong(16, entity.getClosedAt());
+          statement.bindLong(14, entity.getChangeAmount());
+        }
+        statement.bindLong(15, entity.getCreatedAt());
+        statement.bindLong(16, entity.getUpdatedAt());
+        if (entity.getClosedAt() == null) {
+          statement.bindNull(17);
+        } else {
+          statement.bindLong(17, entity.getClosedAt());
         }
       }
     };
@@ -437,6 +442,7 @@ public final class OrderDao_Impl implements OrderDao {
             final int _cursorIndexOfTableName = CursorUtil.getColumnIndexOrThrow(_cursor, "tableName");
             final int _cursorIndexOfGuestCount = CursorUtil.getColumnIndexOrThrow(_cursor, "guestCount");
             final int _cursorIndexOfShiftSessionId = CursorUtil.getColumnIndexOrThrow(_cursor, "shiftSessionId");
+            final int _cursorIndexOfShiftName = CursorUtil.getColumnIndexOrThrow(_cursor, "shiftName");
             final int _cursorIndexOfStatus = CursorUtil.getColumnIndexOrThrow(_cursor, "status");
             final int _cursorIndexOfPaymentMethod = CursorUtil.getColumnIndexOrThrow(_cursor, "paymentMethod");
             final int _cursorIndexOfSubtotal = CursorUtil.getColumnIndexOrThrow(_cursor, "subtotal");
@@ -495,6 +501,12 @@ public final class OrderDao_Impl implements OrderDao {
               } else {
                 _tmpShiftSessionId = _cursor.getString(_cursorIndexOfShiftSessionId);
               }
+              final String _tmpShiftName;
+              if (_cursor.isNull(_cursorIndexOfShiftName)) {
+                _tmpShiftName = null;
+              } else {
+                _tmpShiftName = _cursor.getString(_cursorIndexOfShiftName);
+              }
               final String _tmpStatus;
               if (_cursor.isNull(_cursorIndexOfStatus)) {
                 _tmpStatus = null;
@@ -535,7 +547,7 @@ public final class OrderDao_Impl implements OrderDao {
               } else {
                 _tmpClosedAt = _cursor.getLong(_cursorIndexOfClosedAt);
               }
-              _tmpOrder = new DiningOrderEntity(_tmpId,_tmpOrderNumber,_tmpTableId,_tmpTableName,_tmpGuestCount,_tmpShiftSessionId,_tmpStatus,_tmpPaymentMethod,_tmpSubtotal,_tmpTaxAmount,_tmpGrandTotal,_tmpCashReceived,_tmpChangeAmount,_tmpCreatedAt,_tmpUpdatedAt,_tmpClosedAt);
+              _tmpOrder = new DiningOrderEntity(_tmpId,_tmpOrderNumber,_tmpTableId,_tmpTableName,_tmpGuestCount,_tmpShiftSessionId,_tmpShiftName,_tmpStatus,_tmpPaymentMethod,_tmpSubtotal,_tmpTaxAmount,_tmpGrandTotal,_tmpCashReceived,_tmpChangeAmount,_tmpCreatedAt,_tmpUpdatedAt,_tmpClosedAt);
               final ArrayList<DiningOrderItemEntity> _tmpItemsCollection;
               final String _tmpKey_1;
               if (_cursor.isNull(_cursorIndexOfId)) {
@@ -587,6 +599,7 @@ public final class OrderDao_Impl implements OrderDao {
             final int _cursorIndexOfTableName = CursorUtil.getColumnIndexOrThrow(_cursor, "tableName");
             final int _cursorIndexOfGuestCount = CursorUtil.getColumnIndexOrThrow(_cursor, "guestCount");
             final int _cursorIndexOfShiftSessionId = CursorUtil.getColumnIndexOrThrow(_cursor, "shiftSessionId");
+            final int _cursorIndexOfShiftName = CursorUtil.getColumnIndexOrThrow(_cursor, "shiftName");
             final int _cursorIndexOfStatus = CursorUtil.getColumnIndexOrThrow(_cursor, "status");
             final int _cursorIndexOfPaymentMethod = CursorUtil.getColumnIndexOrThrow(_cursor, "paymentMethod");
             final int _cursorIndexOfSubtotal = CursorUtil.getColumnIndexOrThrow(_cursor, "subtotal");
@@ -645,6 +658,12 @@ public final class OrderDao_Impl implements OrderDao {
               } else {
                 _tmpShiftSessionId = _cursor.getString(_cursorIndexOfShiftSessionId);
               }
+              final String _tmpShiftName;
+              if (_cursor.isNull(_cursorIndexOfShiftName)) {
+                _tmpShiftName = null;
+              } else {
+                _tmpShiftName = _cursor.getString(_cursorIndexOfShiftName);
+              }
               final String _tmpStatus;
               if (_cursor.isNull(_cursorIndexOfStatus)) {
                 _tmpStatus = null;
@@ -685,7 +704,7 @@ public final class OrderDao_Impl implements OrderDao {
               } else {
                 _tmpClosedAt = _cursor.getLong(_cursorIndexOfClosedAt);
               }
-              _tmpOrder = new DiningOrderEntity(_tmpId,_tmpOrderNumber,_tmpTableId,_tmpTableName,_tmpGuestCount,_tmpShiftSessionId,_tmpStatus,_tmpPaymentMethod,_tmpSubtotal,_tmpTaxAmount,_tmpGrandTotal,_tmpCashReceived,_tmpChangeAmount,_tmpCreatedAt,_tmpUpdatedAt,_tmpClosedAt);
+              _tmpOrder = new DiningOrderEntity(_tmpId,_tmpOrderNumber,_tmpTableId,_tmpTableName,_tmpGuestCount,_tmpShiftSessionId,_tmpShiftName,_tmpStatus,_tmpPaymentMethod,_tmpSubtotal,_tmpTaxAmount,_tmpGrandTotal,_tmpCashReceived,_tmpChangeAmount,_tmpCreatedAt,_tmpUpdatedAt,_tmpClosedAt);
               final ArrayList<DiningOrderItemEntity> _tmpItemsCollection;
               final String _tmpKey_1;
               if (_cursor.isNull(_cursorIndexOfId)) {
@@ -737,6 +756,7 @@ public final class OrderDao_Impl implements OrderDao {
             final int _cursorIndexOfTableName = CursorUtil.getColumnIndexOrThrow(_cursor, "tableName");
             final int _cursorIndexOfGuestCount = CursorUtil.getColumnIndexOrThrow(_cursor, "guestCount");
             final int _cursorIndexOfShiftSessionId = CursorUtil.getColumnIndexOrThrow(_cursor, "shiftSessionId");
+            final int _cursorIndexOfShiftName = CursorUtil.getColumnIndexOrThrow(_cursor, "shiftName");
             final int _cursorIndexOfStatus = CursorUtil.getColumnIndexOrThrow(_cursor, "status");
             final int _cursorIndexOfPaymentMethod = CursorUtil.getColumnIndexOrThrow(_cursor, "paymentMethod");
             final int _cursorIndexOfSubtotal = CursorUtil.getColumnIndexOrThrow(_cursor, "subtotal");
@@ -795,6 +815,12 @@ public final class OrderDao_Impl implements OrderDao {
               } else {
                 _tmpShiftSessionId = _cursor.getString(_cursorIndexOfShiftSessionId);
               }
+              final String _tmpShiftName;
+              if (_cursor.isNull(_cursorIndexOfShiftName)) {
+                _tmpShiftName = null;
+              } else {
+                _tmpShiftName = _cursor.getString(_cursorIndexOfShiftName);
+              }
               final String _tmpStatus;
               if (_cursor.isNull(_cursorIndexOfStatus)) {
                 _tmpStatus = null;
@@ -835,7 +861,7 @@ public final class OrderDao_Impl implements OrderDao {
               } else {
                 _tmpClosedAt = _cursor.getLong(_cursorIndexOfClosedAt);
               }
-              _tmpOrder = new DiningOrderEntity(_tmpId,_tmpOrderNumber,_tmpTableId,_tmpTableName,_tmpGuestCount,_tmpShiftSessionId,_tmpStatus,_tmpPaymentMethod,_tmpSubtotal,_tmpTaxAmount,_tmpGrandTotal,_tmpCashReceived,_tmpChangeAmount,_tmpCreatedAt,_tmpUpdatedAt,_tmpClosedAt);
+              _tmpOrder = new DiningOrderEntity(_tmpId,_tmpOrderNumber,_tmpTableId,_tmpTableName,_tmpGuestCount,_tmpShiftSessionId,_tmpShiftName,_tmpStatus,_tmpPaymentMethod,_tmpSubtotal,_tmpTaxAmount,_tmpGrandTotal,_tmpCashReceived,_tmpChangeAmount,_tmpCreatedAt,_tmpUpdatedAt,_tmpClosedAt);
               final ArrayList<DiningOrderItemEntity> _tmpItemsCollection;
               final String _tmpKey_1;
               if (_cursor.isNull(_cursorIndexOfId)) {

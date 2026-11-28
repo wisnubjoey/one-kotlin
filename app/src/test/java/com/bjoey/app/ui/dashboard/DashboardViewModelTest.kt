@@ -101,7 +101,7 @@ class DashboardViewModelTest {
         assertEquals(55_500L, totals.grandTotal)
 
         // Submit ORDER -> returns to TableGrid and table turns occupied (orange)
-        vm.submitOrder(shiftSessionId = "session-1")
+        vm.submitOrder(shiftSessionId = "session-1", shiftName = "Shift Pagi")
         assertTrue(vm.stage.value is DashboardStage.TableGrid)
         assertTrue(vm.draftCart.value.isEmpty())
 
@@ -110,6 +110,7 @@ class DashboardViewModelTest {
         assertEquals(1, updatedTable1.activeOrder?.order?.orderNumber)
         assertEquals(4, updatedTable1.activeOrder?.order?.guestCount)
         assertEquals(55_500L, updatedTable1.activeOrder?.order?.grandTotal)
+        assertEquals("Shift Pagi", updatedTable1.activeOrder?.order?.shiftName)
         assertEquals(1, orderDao.allOrders().size)
 
         jobs.forEach { it.cancel() }
@@ -129,7 +130,7 @@ class DashboardViewModelTest {
         vm.confirmGuestCountAndEnterMenu(guestCount = 2)
         val latte = vm.menuItems.value.first { it.id == "menu-02" }
         vm.addMenuItemToCart(latte)
-        vm.submitOrder(shiftSessionId = "session-1")
+        vm.submitOrder(shiftSessionId = "session-1", shiftName = "Shift Pagi")
 
         // Tap occupied (orange) table-02 -> directly opens MenuOrder with existing items
         val occupiedTable2 = vm.tableSlots.value.first { it.id == "table-02" }
@@ -150,12 +151,14 @@ class DashboardViewModelTest {
         assertTrue(vm.hasUnsavedChanges())
 
         // Update Order -> remains orange with updated total (28,000 + 24,000 = 52,000 + 5,720 = 57,720)
-        vm.submitOrder(shiftSessionId = "session-1")
+        // Editing from a different shift must keep the order's original shift.
+        vm.submitOrder(shiftSessionId = "session-2", shiftName = "Shift Malam")
         assertTrue(vm.stage.value is DashboardStage.TableGrid)
         val reOccupiedTable2 = vm.tableSlots.value.first { it.id == "table-02" }
         assertTrue(reOccupiedTable2.isOccupied)
         assertEquals(3, reOccupiedTable2.activeOrder?.order?.guestCount)
         assertEquals(57_720L, reOccupiedTable2.activeOrder?.order?.grandTotal)
+        assertEquals("Shift Pagi", reOccupiedTable2.activeOrder?.order?.shiftName)
 
         // Tap orange table-02 again and pay with Cash Rp 100,000
         vm.onTableClicked(reOccupiedTable2)
@@ -163,12 +166,22 @@ class DashboardViewModelTest {
         assertTrue(vm.showPaymentDialog.value)
 
         // Insufficient cash should be ignored
-        vm.confirmPayment(shiftSessionId = "session-1", paymentMethod = "Cash", cashReceived = 50_000L)
+        vm.confirmPayment(
+            shiftSessionId = "session-2",
+            shiftName = "Shift Malam",
+            paymentMethod = "Cash",
+            cashReceived = 50_000L
+        )
         assertNotNull(vm.showPaymentDialog.value)
         assertNull(vm.completedReceipt.value)
 
         // Sufficient cash -> order PAID, receipt shown, table becomes available after dismiss
-        vm.confirmPayment(shiftSessionId = "session-1", paymentMethod = "Cash", cashReceived = 100_000L)
+        vm.confirmPayment(
+            shiftSessionId = "session-2",
+            shiftName = "Shift Malam",
+            paymentMethod = "Cash",
+            cashReceived = 100_000L
+        )
         assertFalse(vm.showPaymentDialog.value)
         val receipt = vm.completedReceipt.value
         assertNotNull(receipt)
@@ -182,6 +195,7 @@ class DashboardViewModelTest {
         assertTrue(vm.stage.value is DashboardStage.TableGrid)
         assertFalse(vm.tableSlots.value.first { it.id == "table-02" }.isOccupied)
         assertEquals(OrderStatus.PAID, orderDao.allOrders().first().order.status)
+        assertEquals("Shift Pagi", orderDao.allOrders().first().order.shiftName)
 
         jobs.forEach { it.cancel() }
     }
@@ -198,7 +212,7 @@ class DashboardViewModelTest {
         vm.onTableClicked(table3)
         vm.confirmGuestCountAndEnterMenu(1)
         vm.addMenuItemToCart(vm.menuItems.value.first())
-        vm.submitOrder("session-1")
+        vm.submitOrder("session-1", "Shift Pagi")
 
         val occupiedTable3 = vm.tableSlots.value.first { it.id == "table-03" }
         assertTrue(occupiedTable3.isOccupied)
@@ -243,7 +257,12 @@ class DashboardViewModelTest {
         // Pay -> creates WAITING_VERIFICATION order and shows Take Away receipt
         vm.openPaymentDialog()
         assertTrue(vm.showPaymentDialog.value)
-        vm.confirmPayment(shiftSessionId = "session-1", paymentMethod = "QRIS", cashReceived = null)
+        vm.confirmPayment(
+            shiftSessionId = "session-1",
+            shiftName = "Shift Pagi",
+            paymentMethod = "QRIS",
+            cashReceived = null
+        )
 
         val receipt = vm.completedReceipt.value
         assertNotNull(receipt)

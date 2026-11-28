@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.bjoey.app.ui.dashboard.DashboardViewModelTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-28T14:15:49" hostname="Bjoey-Mac.local" time="0.141">
+<testsuite name="com.bjoey.app.ui.dashboard.DashboardViewModelTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-28T18:55:19" hostname="Bjoey-Mac.local" time="0.129">
   <properties/>
-  <testcase name="dineInNewOrder_opensGuestDialog_createsOpenBill_andTurnsTableOccupied" classname="com.bjoey.app.ui.dashboard.DashboardViewModelTest" time="0.118"/>
-  <testcase name="takeAwayOrder_paysDirectly_entersWaitingVerification_andCompletesAfterVerification" classname="com.bjoey.app.ui.dashboard.DashboardViewModelTest" time="0.009"/>
+  <testcase name="dineInNewOrder_opensGuestDialog_createsOpenBill_andTurnsTableOccupied" classname="com.bjoey.app.ui.dashboard.DashboardViewModelTest" time="0.105"/>
+  <testcase name="takeAwayOrder_paysDirectly_entersWaitingVerification_andCompletesAfterVerification" classname="com.bjoey.app.ui.dashboard.DashboardViewModelTest" time="0.011"/>
   <testcase name="occupiedTable_loadsExistingOrder_updatesOrder_andPaysWithCashChange" classname="com.bjoey.app.ui.dashboard.DashboardViewModelTest" time="0.006"/>
-  <testcase name="cancelOpenOrder_marksOrderCancelled_andFreesTable" classname="com.bjoey.app.ui.dashboard.DashboardViewModelTest" time="0.007"/>
+  <testcase name="cancelOpenOrder_marksOrderCancelled_andFreesTable" classname="com.bjoey.app.ui.dashboard.DashboardViewModelTest" time="0.006"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

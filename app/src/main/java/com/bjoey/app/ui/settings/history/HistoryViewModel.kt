@@ -67,6 +67,7 @@ class HistoryViewModel(
             val matchesQuery = trimmed.isEmpty() ||
                 entry.displayOrderNumber.contains(trimmed, ignoreCase = true) ||
                 entry.tableName.contains(trimmed, ignoreCase = true) ||
+                entry.shiftLabel.contains(trimmed, ignoreCase = true) ||
                 (entry.paymentMethod?.contains(trimmed, ignoreCase = true) == true) ||
                 entry.items.any { it.itemTitle.contains(trimmed, ignoreCase = true) }
 

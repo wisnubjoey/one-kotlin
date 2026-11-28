@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.bjoey.app.ui.settings.table.TableViewModelTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-28T14:15:50" hostname="Bjoey-Mac.local" time="0.011">
+<testsuite name="com.bjoey.app.ui.settings.table.TableViewModelTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-28T18:55:19" hostname="Bjoey-Mac.local" time="0.008">
   <properties/>
-  <testcase name="tableCrud_updatesRoomDaoState" classname="com.bjoey.app.ui.settings.table.TableViewModelTest" time="0.004"/>
-  <testcase name="initialState_loadsSeededTables" classname="com.bjoey.app.ui.settings.table.TableViewModelTest" time="0.003"/>
-  <testcase name="searchFilter_filtersTablesByName" classname="com.bjoey.app.ui.settings.table.TableViewModelTest" time="0.004"/>
+  <testcase name="tableCrud_updatesRoomDaoState" classname="com.bjoey.app.ui.settings.table.TableViewModelTest" time="0.003"/>
+  <testcase name="initialState_loadsSeededTables" classname="com.bjoey.app.ui.settings.table.TableViewModelTest" time="0.002"/>
+  <testcase name="searchFilter_filtersTablesByName" classname="com.bjoey.app.ui.settings.table.TableViewModelTest" time="0.003"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.bjoey.app.ui.settings.table.TableItemHelpersTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-28T14:15:50" hostname="Bjoey-Mac.local" time="0.0">
+<testsuite name="com.bjoey.app.ui.settings.table.TableItemHelpersTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-28T18:55:19" hostname="Bjoey-Mac.local" time="0.0">
   <properties/>
   <testcase name="isValidTableName_rejectsBlankStrings" classname="com.bjoey.app.ui.settings.table.TableItemHelpersTest" time="0.0"/>
   <testcase name="normalizeTableName_trimsWhitespace" classname="com.bjoey.app.ui.settings.table.TableItemHelpersTest" time="0.0"/>

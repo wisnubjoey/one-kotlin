@@ -170,7 +170,7 @@ public final class MenuDao_Impl implements MenuDao {
 
   @Override
   public Object insertCategory(final MenuCategoryEntity category,
-      final Continuation<? super Unit> arg1) {
+      final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
@@ -184,12 +184,12 @@ public final class MenuDao_Impl implements MenuDao {
           __db.endTransaction();
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
   public Object insertCategories(final List<MenuCategoryEntity> categories,
-      final Continuation<? super Unit> arg1) {
+      final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
@@ -203,11 +203,12 @@ public final class MenuDao_Impl implements MenuDao {
           __db.endTransaction();
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
-  public Object insertMenuItem(final MenuItemEntity item, final Continuation<? super Unit> arg1) {
+  public Object insertMenuItem(final MenuItemEntity item,
+      final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
@@ -221,12 +222,12 @@ public final class MenuDao_Impl implements MenuDao {
           __db.endTransaction();
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
   public Object insertMenuItems(final List<MenuItemEntity> items,
-      final Continuation<? super Unit> arg1) {
+      final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
@@ -240,11 +241,12 @@ public final class MenuDao_Impl implements MenuDao {
           __db.endTransaction();
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
-  public Object updateMenuItem(final MenuItemEntity item, final Continuation<? super Unit> arg1) {
+  public Object updateMenuItem(final MenuItemEntity item,
+      final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
@@ -258,11 +260,12 @@ public final class MenuDao_Impl implements MenuDao {
           __db.endTransaction();
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
-  public Object deleteCategoryById(final String categoryId, final Continuation<? super Unit> arg1) {
+  public Object deleteCategoryById(final String categoryId,
+      final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
@@ -287,11 +290,11 @@ public final class MenuDao_Impl implements MenuDao {
           __preparedStmtOfDeleteCategoryById.release(_stmt);
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
-  public Object deleteMenuItemById(final String id, final Continuation<? super Unit> arg1) {
+  public Object deleteMenuItemById(final String id, final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
@@ -316,7 +319,7 @@ public final class MenuDao_Impl implements MenuDao {
           __preparedStmtOfDeleteMenuItemById.release(_stmt);
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
@@ -366,7 +369,7 @@ public final class MenuDao_Impl implements MenuDao {
   }
 
   @Override
-  public Object countCategories(final Continuation<? super Integer> arg0) {
+  public Object countCategories(final Continuation<? super Integer> $completion) {
     final String _sql = "SELECT COUNT(*) FROM menu_categories";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 0);
     final CancellationSignal _cancellationSignal = DBUtil.createCancellationSignal();
@@ -394,7 +397,7 @@ public final class MenuDao_Impl implements MenuDao {
           _statement.release();
         }
       }
-    }, arg0);
+    }, $completion);
   }
 
   @Override
@@ -496,7 +499,8 @@ public final class MenuDao_Impl implements MenuDao {
   }
 
   @Override
-  public Object getMenuItemById(final String id, final Continuation<? super MenuItemEntity> arg1) {
+  public Object getMenuItemById(final String id,
+      final Continuation<? super MenuItemEntity> $completion) {
     final String _sql = "SELECT * FROM menu_items WHERE id = ? LIMIT 1";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
     int _argIndex = 1;
@@ -558,11 +562,11 @@ public final class MenuDao_Impl implements MenuDao {
           _statement.release();
         }
       }
-    }, arg1);
+    }, $completion);
   }
 
   @Override
-  public Object countMenuItems(final Continuation<? super Integer> arg0) {
+  public Object countMenuItems(final Continuation<? super Integer> $completion) {
     final String _sql = "SELECT COUNT(*) FROM menu_items";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 0);
     final CancellationSignal _cancellationSignal = DBUtil.createCancellationSignal();
@@ -590,7 +594,7 @@ public final class MenuDao_Impl implements MenuDao {
           _statement.release();
         }
       }
-    }, arg0);
+    }, $completion);
   }
 
   @NonNull

@@ -215,6 +215,7 @@ fun DashboardScreen(
             onConfirmPayment = { method, cashReceived ->
                 dashboardViewModel.confirmPayment(
                     shiftSessionId = session.session.id,
+                    shiftName = session.shift.name,
                     paymentMethod = method,
                     cashReceived = cashReceived
                 )
@@ -409,7 +410,9 @@ fun DashboardScreen(
                 onClearCartClick = dashboardViewModel::clearDraftCart,
                 onCancelOpenOrderClick = dashboardViewModel::openCancelOrderDialog,
                 onAdjustItemQuantity = dashboardViewModel::adjustCartItemQuantity,
-                onSubmitOrderClick = { dashboardViewModel.submitOrder(session.session.id) },
+                onSubmitOrderClick = {
+                    dashboardViewModel.submitOrder(session.session.id, session.shift.name)
+                },
                 onPayClick = dashboardViewModel::openPaymentDialog,
                 modifier = Modifier
                     .weight(0.35f)

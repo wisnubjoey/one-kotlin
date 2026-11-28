@@ -46,6 +46,7 @@ class HistoryViewModelTest {
                 tableName = "Meja 01",
                 guestCount = 2,
                 shiftSessionId = "session-1",
+                shiftName = "Shift Pagi",
                 status = OrderStatus.PAID,
                 paymentMethod = "Cash",
                 subtotal = 50_000L,
@@ -78,6 +79,7 @@ class HistoryViewModelTest {
                 tableName = "Meja 02",
                 guestCount = 4,
                 shiftSessionId = "session-1",
+                shiftName = "Shift Pagi",
                 status = OrderStatus.OPEN,
                 paymentMethod = null,
                 subtotal = 32_000L,
@@ -107,6 +109,7 @@ class HistoryViewModelTest {
                 tableName = "Meja VIP",
                 guestCount = 3,
                 shiftSessionId = "session-1",
+                shiftName = "Shift Pagi",
                 status = OrderStatus.CANCELLED,
                 paymentMethod = null,
                 subtotal = 24_000L,
@@ -179,6 +182,9 @@ class HistoryViewModelTest {
         viewModel.onSearchQueryChange("cash")
         assertEquals(listOf("ord-1"), viewModel.filteredOrders.value.map { it.id })
 
+        viewModel.onSearchQueryChange("Shift Pagi")
+        assertEquals(3, viewModel.filteredOrders.value.size)
+
         viewModel.onSearchQueryChange("")
         assertEquals(3, viewModel.filteredOrders.value.size)
 
@@ -193,6 +199,7 @@ class HistoryViewModelTest {
         val entry = viewModel.getOrderById("ord-1")
         assertNotNull(entry)
         assertEquals("#ORD-001", entry?.displayOrderNumber)
+        assertEquals("Shift Pagi", entry?.shiftLabel)
         assertEquals(44_500L, entry?.changeAmount)
         assertNull(viewModel.getOrderById("missing-id"))
 

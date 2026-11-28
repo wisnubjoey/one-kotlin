@@ -133,6 +133,7 @@ fun HistoryDetailScreen(
 
                             DetailRow(label = "Nomor Order", value = entry.displayOrderNumber)
                             DetailRow(label = "Meja", value = "${entry.tableName} (${entry.guestCount} Orang)")
+                            DetailRow(label = "Shift", value = entry.shiftLabel)
                             DetailRow(label = "Waktu Pesan", value = formatHistoryTimestamp(entry.createdAt))
                             entry.closedAt?.let { closedAt ->
                                 val closedLabel = if (entry.status == OrderStatus.CANCELLED) {

@@ -32,6 +32,7 @@ data class DiningOrderEntity(
     val tableName: String,
     val guestCount: Int,
     val shiftSessionId: String,
+    val shiftName: String,
     val status: String = OrderStatus.OPEN,
     val paymentMethod: String? = null,
     val subtotal: Long,
