@@ -208,6 +208,10 @@ class HistoryViewModelTest {
             return flow.map { list -> list.filter { it.order.status == OrderStatus.OPEN } }
         }
 
+        override fun observeWaitingVerificationOrdersWithItems(): Flow<List<DiningOrderWithItems>> {
+            return flow.map { list -> list.filter { it.order.status == OrderStatus.WAITING_VERIFICATION } }
+        }
+
         override fun observeAllOrdersWithItems(): Flow<List<DiningOrderWithItems>> = flow
 
         override suspend fun getNextOrderNumber(): Int = 1
@@ -226,6 +230,7 @@ class HistoryViewModelTest {
         ) {
         }
 
+        override suspend fun markOrderVerified(orderId: String, closedAt: Long) {}
         override suspend fun markOrderCancelled(orderId: String, closedAt: Long) {}
     }
 }

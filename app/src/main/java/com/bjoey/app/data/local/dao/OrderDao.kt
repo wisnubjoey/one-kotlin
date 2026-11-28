@@ -18,6 +18,10 @@ interface OrderDao {
     fun observeOpenOrdersWithItems(): Flow<List<DiningOrderWithItems>>
 
     @Transaction
+    @Query("SELECT * FROM dining_orders WHERE status = '${OrderStatus.WAITING_VERIFICATION}' ORDER BY updatedAt DESC")
+    fun observeWaitingVerificationOrdersWithItems(): Flow<List<DiningOrderWithItems>>
+
+    @Transaction
     @Query("SELECT * FROM dining_orders ORDER BY createdAt DESC, orderNumber DESC")
     fun observeAllOrdersWithItems(): Flow<List<DiningOrderWithItems>>
 
@@ -67,6 +71,17 @@ interface OrderDao {
         changeAmount: Long?,
         closedAt: Long
     )
+
+    @Query(
+        """
+        UPDATE dining_orders
+        SET status = '${OrderStatus.PAID}',
+            updatedAt = :closedAt,
+            closedAt = :closedAt
+        WHERE id = :orderId
+        """
+    )
+    suspend fun markOrderVerified(orderId: String, closedAt: Long)
 
     @Query(
         """

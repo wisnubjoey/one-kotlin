@@ -216,6 +216,60 @@ class DashboardViewModelTest {
         jobs.forEach { it.cancel() }
     }
 
+    @Test
+    fun takeAwayOrder_paysDirectly_entersWaitingVerification_andCompletesAfterVerification() = runTest {
+        val (vm, orderDao, _) = createViewModel()
+        val jobs = listOf(
+            backgroundScope.launch(testDispatcher) { vm.tableSlots.collect {} },
+            backgroundScope.launch(testDispatcher) { vm.menuItems.collect {} },
+            backgroundScope.launch(testDispatcher) { vm.pendingVerificationOrders.collect {} }
+        )
+
+        // Start Take Away directly without guest dialog
+        vm.startTakeAwayOrder()
+        assertNull(vm.pendingGuestCountTable.value)
+        val stage = vm.stage.value as DashboardStage.MenuOrder
+        assertTrue(stage.isTakeAway)
+        assertEquals("Cash", vm.selectedPaymentMethod.value)
+
+        // Set optional customer name, add item, and pick QRIS
+        vm.onTakeAwayCustomerNameChange("Budi")
+        vm.onPaymentMethodSelected("QRIS")
+        val americano = vm.menuItems.value.first { it.id == "menu-01" }
+        vm.addMenuItemToCart(americano)
+
+        assertEquals("QRIS", vm.selectedPaymentMethod.value)
+
+        // Pay -> creates WAITING_VERIFICATION order and shows Take Away receipt
+        vm.openPaymentDialog()
+        assertTrue(vm.showPaymentDialog.value)
+        vm.confirmPayment(shiftSessionId = "session-1", paymentMethod = "QRIS", cashReceived = null)
+
+        val receipt = vm.completedReceipt.value
+        assertNotNull(receipt)
+        assertTrue(receipt!!.isTakeAway)
+        assertEquals("Take Away • Budi", receipt.tableName)
+        assertEquals("QRIS", receipt.paymentMethod)
+
+        // Dismiss receipt -> returns to dashboard and order appears in pendingVerificationOrders
+        vm.dismissReceiptAndReturnToTables()
+        assertTrue(vm.stage.value is DashboardStage.TableGrid)
+        assertEquals(1, vm.pendingVerificationOrders.value.size)
+        val pendingOrder = vm.pendingVerificationOrders.value.first()
+        assertEquals(OrderStatus.WAITING_VERIFICATION, pendingOrder.order.status)
+
+        // Open verification dialog and complete final verification
+        vm.openVerificationDialog(pendingOrder)
+        assertNotNull(vm.selectedVerificationOrder.value)
+        vm.confirmVerifyTakeAwayOrder(pendingOrder.order.id)
+
+        assertNull(vm.selectedVerificationOrder.value)
+        assertTrue(vm.pendingVerificationOrders.value.isEmpty())
+        assertEquals(OrderStatus.PAID, orderDao.allOrders().first().order.status)
+
+        jobs.forEach { it.cancel() }
+    }
+
     private class FakeTableDao(initialTables: List<DiningTableEntity>) : TableDao {
         private val state = MutableStateFlow(initialTables)
 
@@ -287,6 +341,10 @@ class DashboardViewModelTest {
             return orders.map { list -> list.filter { it.order.status == OrderStatus.OPEN } }
         }
 
+        override fun observeWaitingVerificationOrdersWithItems(): Flow<List<DiningOrderWithItems>> {
+            return orders.map { list -> list.filter { it.order.status == OrderStatus.WAITING_VERIFICATION } }
+        }
+
         override fun observeAllOrdersWithItems(): Flow<List<DiningOrderWithItems>> = orders
 
         override suspend fun getNextOrderNumber(): Int {
@@ -333,6 +391,22 @@ class DashboardViewModelTest {
                             grandTotal = grandTotal,
                             cashReceived = cashReceived,
                             changeAmount = changeAmount,
+                            updatedAt = closedAt,
+                            closedAt = closedAt
+                        )
+                    )
+                } else {
+                    entry
+                }
+            }
+        }
+
+        override suspend fun markOrderVerified(orderId: String, closedAt: Long) {
+            orders.value = orders.value.map { entry ->
+                if (entry.order.id == orderId) {
+                    entry.copy(
+                        order = entry.order.copy(
+                            status = OrderStatus.PAID,
                             updatedAt = closedAt,
                             closedAt = closedAt
                         )

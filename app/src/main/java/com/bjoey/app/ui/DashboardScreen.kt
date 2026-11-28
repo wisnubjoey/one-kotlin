@@ -85,6 +85,7 @@ import coil.compose.AsyncImage
 import com.bjoey.app.data.local.dao.MenuDao
 import com.bjoey.app.data.local.dao.OrderDao
 import com.bjoey.app.data.local.dao.TableDao
+import com.bjoey.app.data.local.entity.DiningOrderWithItems
 import com.bjoey.app.data.local.entity.StartedShiftSession
 import com.bjoey.app.ui.dashboard.CompletedReceiptUi
 import com.bjoey.app.ui.dashboard.DashboardStage
@@ -110,6 +111,10 @@ private val KasaOrange = Color(0xFFEA580C)
 private val KasaOrangeBg = Color(0xFFFFF7ED)
 private val KasaOrangeBadge = Color(0xFFFED7AA)
 private val KasaOrangeDark = Color(0xFF9A3412)
+private val KasaTakeAway = Color(0xFF0F766E)
+private val KasaTakeAwayBg = Color(0xFFF0FDFA)
+private val KasaTakeAwayBadge = Color(0xFFCCFBF1)
+private val KasaTakeAwayDark = Color(0xFF115E59)
 private val KasaDanger = Color(0xFFDC2626)
 
 /**
@@ -157,6 +162,9 @@ fun DashboardScreen(
     val showDiscardDraftDialog by dashboardViewModel.showDiscardDraftDialog.collectAsStateWithLifecycle()
     val completedReceipt by dashboardViewModel.completedReceipt.collectAsStateWithLifecycle()
     val isProcessingOrder by dashboardViewModel.isProcessingOrder.collectAsStateWithLifecycle()
+    val pendingVerificationOrders by dashboardViewModel.pendingVerificationOrders.collectAsStateWithLifecycle()
+    val selectedPaymentMethod by dashboardViewModel.selectedPaymentMethod.collectAsStateWithLifecycle()
+    val selectedVerificationOrder by dashboardViewModel.selectedVerificationOrder.collectAsStateWithLifecycle()
 
     val currentMenuStage = stage as? DashboardStage.MenuOrder
     if (currentMenuStage != null) {
@@ -189,11 +197,19 @@ fun DashboardScreen(
     }
 
     if (showPaymentDialog && currentMenuStage != null && cartEntries.isNotEmpty()) {
+        val displayTableName = if (currentMenuStage.isTakeAway) {
+            val trimmed = currentMenuStage.customerName.trim()
+            if (trimmed.isNotEmpty()) "Take Away • $trimmed" else "Take Away"
+        } else {
+            currentMenuStage.tableName
+        }
         PaymentCheckoutDialog(
-            tableName = currentMenuStage.tableName,
+            tableName = displayTableName,
             guestCount = currentMenuStage.guestCount,
             orderNumberLabel = currentMenuStage.existingOrderNumber?.let(::formatOrderNumber) ?: "ORDER BARU",
             totals = totals,
+            isTakeAway = currentMenuStage.isTakeAway,
+            initialMethod = selectedPaymentMethod,
             isProcessing = isProcessingOrder,
             onDismiss = dashboardViewModel::dismissPaymentDialog,
             onConfirmPayment = { method, cashReceived ->
@@ -210,6 +226,17 @@ fun DashboardScreen(
         ReceiptConfirmationDialog(
             receipt = receipt,
             onStartNextOrder = dashboardViewModel::dismissReceiptAndReturnToTables
+        )
+    }
+
+    selectedVerificationOrder?.let { orderWithItems ->
+        TakeAwayVerificationDialog(
+            orderWithItems = orderWithItems,
+            isProcessing = isProcessingOrder,
+            onDismiss = dashboardViewModel::dismissVerificationDialog,
+            onConfirmVerify = {
+                dashboardViewModel.confirmVerifyTakeAwayOrder(orderWithItems.order.id)
+            }
         )
     }
 
@@ -248,6 +275,7 @@ fun DashboardScreen(
                 isOnline = isOnline,
                 isPaused = isPaused,
                 isMenuStage = currentMenuStage != null,
+                backLabel = if (currentMenuStage?.isTakeAway == true) "KEMBALI" else "MEJA",
                 searchQuery = if (currentMenuStage != null) menuSearchQuery else tableSearchQuery,
                 searchPlaceholder = if (currentMenuStage != null) {
                     "Cari menu atau kategori..."
@@ -271,21 +299,45 @@ fun DashboardScreen(
             HorizontalDivider(thickness = 1.dp, color = KasaLine)
 
             if (currentMenuStage == null) {
+                val filteredTakeAway = remember(pendingVerificationOrders, tableSearchQuery) {
+                    val trimmed = tableSearchQuery.trim()
+                    if (trimmed.isEmpty()) {
+                        pendingVerificationOrders
+                    } else {
+                        pendingVerificationOrders.filter {
+                            it.order.tableName.contains(trimmed, ignoreCase = true) ||
+                                formatOrderNumber(it.order.orderNumber).contains(trimmed, ignoreCase = true)
+                        }
+                    }
+                }
+                val shownGridCount = when (tableFilter) {
+                    TableFilter.TAKE_AWAY -> filteredTakeAway.size
+                    TableFilter.ALL -> filteredTableSlots.size + filteredTakeAway.size
+                    else -> filteredTableSlots.size
+                }
+
                 TableFilterStrip(
                     activeFilter = tableFilter,
                     totalCount = allTableSlots.size,
                     availableCount = allTableSlots.count { !it.isOccupied },
                     occupiedCount = allTableSlots.count { it.isOccupied },
-                    shownCount = filteredTableSlots.size,
-                    onFilterSelected = dashboardViewModel::onTableFilterSelected
+                    takeAwayCount = pendingVerificationOrders.size,
+                    shownCount = shownGridCount,
+                    onFilterSelected = dashboardViewModel::onTableFilterSelected,
+                    onStartTakeAwayClick = dashboardViewModel::startTakeAwayOrder
                 )
 
                 HorizontalDivider(thickness = 1.dp, color = KasaLine)
 
                 TableGridContent(
+                    activeFilter = tableFilter,
                     tables = filteredTableSlots,
+                    takeAwayOrders = filteredTakeAway,
                     isFiltered = tableSearchQuery.isNotBlank() || tableFilter != TableFilter.ALL,
                     onTableClick = dashboardViewModel::onTableClicked,
+                    onTakeAwayOrderClick = dashboardViewModel::openVerificationDialog,
+                    onQuickVerifyTakeAway = dashboardViewModel::confirmVerifyTakeAwayOrder,
+                    onStartTakeAwayClick = dashboardViewModel::startTakeAwayOrder,
                     onResetFilters = {
                         dashboardViewModel.onTableSearchQueryChange("")
                         dashboardViewModel.onTableFilterSelected(TableFilter.ALL)
@@ -336,7 +388,10 @@ fun DashboardScreen(
         if (currentMenuStage == null) {
             TableGridRightPanel(
                 occupiedTables = occupiedTableSlots,
+                pendingVerificationOrders = pendingVerificationOrders,
                 onSelectOccupiedTable = dashboardViewModel::onTableClicked,
+                onSelectTakeAwayOrder = dashboardViewModel::openVerificationDialog,
+                onStartTakeAwayClick = dashboardViewModel::startTakeAwayOrder,
                 modifier = Modifier
                     .weight(0.35f)
                     .fillMaxHeight()
@@ -346,8 +401,11 @@ fun DashboardScreen(
                 stage = currentMenuStage,
                 cartEntries = cartEntries,
                 totals = totals,
+                selectedPaymentMethod = selectedPaymentMethod,
                 isProcessing = isProcessingOrder,
                 onEditGuestCountClick = dashboardViewModel::openEditGuestCountDialog,
+                onCustomerNameChange = dashboardViewModel::onTakeAwayCustomerNameChange,
+                onPaymentMethodSelected = dashboardViewModel::onPaymentMethodSelected,
                 onClearCartClick = dashboardViewModel::clearDraftCart,
                 onCancelOpenOrderClick = dashboardViewModel::openCancelOrderDialog,
                 onAdjustItemQuantity = dashboardViewModel::adjustCartItemQuantity,
@@ -367,6 +425,7 @@ private fun DashboardTopBar(
     isOnline: Boolean?,
     isPaused: Boolean,
     isMenuStage: Boolean,
+    backLabel: String = "MEJA",
     searchQuery: String,
     searchPlaceholder: String,
     onSearchQueryChange: (String) -> Unit,
@@ -406,7 +465,7 @@ private fun DashboardTopBar(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "MEJA",
+                    text = backLabel,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.6.sp,
@@ -591,8 +650,10 @@ private fun TableFilterStrip(
     totalCount: Int,
     availableCount: Int,
     occupiedCount: Int,
+    takeAwayCount: Int,
     shownCount: Int,
-    onFilterSelected: (TableFilter) -> Unit
+    onFilterSelected: (TableFilter) -> Unit,
+    onStartTakeAwayClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -609,7 +670,8 @@ private fun TableFilterStrip(
             val options = listOf(
                 Triple(TableFilter.ALL, "SEMUA ($totalCount)", KasaAccent),
                 Triple(TableFilter.AVAILABLE, "TERSEDIA ($availableCount)", KasaInk),
-                Triple(TableFilter.OCCUPIED, "TERISI ($occupiedCount)", KasaOrange)
+                Triple(TableFilter.OCCUPIED, "TERISI ($occupiedCount)", KasaOrange),
+                Triple(TableFilter.TAKE_AWAY, "TAKE AWAY ($takeAwayCount)", KasaTakeAway)
             )
             items(options, key = { it.first.name }) { (filter, label, activeColor) ->
                 val isActive = activeFilter == filter
@@ -624,7 +686,7 @@ private fun TableFilterStrip(
                             shape = RoundedCornerShape(8.dp)
                         )
                         .clickable { onFilterSelected(filter) }
-                        .padding(horizontal = 18.dp),
+                        .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -640,27 +702,60 @@ private fun TableFilterStrip(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Text(
-            text = "$shownCount MEJA",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = KasaMuted,
-            letterSpacing = 0.6.sp
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KasaTakeAway)
+                    .clickable { onStartTakeAwayClick() }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "+ TAKE AWAY",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.6.sp,
+                    color = Color.White
+                )
+            }
+
+            Text(
+                text = if (activeFilter == TableFilter.TAKE_AWAY) "$shownCount ORDER" else "$shownCount MEJA",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = KasaMuted,
+                letterSpacing = 0.6.sp
+            )
+        }
     }
 }
 
 @Composable
 private fun TableGridContent(
+    activeFilter: TableFilter,
     tables: List<TableSlotUi>,
+    takeAwayOrders: List<DiningOrderWithItems>,
     isFiltered: Boolean,
     onTableClick: (TableSlotUi) -> Unit,
+    onTakeAwayOrderClick: (DiningOrderWithItems) -> Unit,
+    onQuickVerifyTakeAway: (String) -> Unit,
+    onStartTakeAwayClick: () -> Unit,
     onResetFilters: () -> Unit,
     onOpenSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val showTakeAwayCards = activeFilter == TableFilter.TAKE_AWAY ||
+        (activeFilter == TableFilter.ALL && takeAwayOrders.isNotEmpty())
+    val showTableCards = activeFilter != TableFilter.TAKE_AWAY
+    val isEmptyGrid = (!showTakeAwayCards || takeAwayOrders.isEmpty()) && (!showTableCards || tables.isEmpty())
+
     Box(modifier = modifier) {
-        if (tables.isEmpty()) {
+        if (isEmptyGrid) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -677,7 +772,13 @@ private fun TableGridContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isFiltered) Icons.Outlined.Search else Icons.Outlined.TableRestaurant,
+                        imageVector = if (activeFilter == TableFilter.TAKE_AWAY) {
+                            Icons.Outlined.ShoppingCart
+                        } else if (isFiltered) {
+                            Icons.Outlined.Search
+                        } else {
+                            Icons.Outlined.TableRestaurant
+                        },
                         contentDescription = null,
                         tint = KasaInk,
                         modifier = Modifier.size(24.dp)
@@ -685,17 +786,24 @@ private fun TableGridContent(
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = if (isFiltered) "Meja tidak ditemukan" else "Belum ada meja terdaftar",
+                    text = when {
+                        activeFilter == TableFilter.TAKE_AWAY -> "Belum ada Take Away menunggu verifikasi"
+                        isFiltered -> "Meja tidak ditemukan"
+                        else -> "Belum ada meja terdaftar"
+                    },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = KasaInk
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (isFiltered) {
-                        "Coba ubah filter status atau kata kunci pencarian meja."
-                    } else {
-                        "Tambahkan daftar meja terlebih dahulu di menu Settings."
+                    text = when {
+                        activeFilter == TableFilter.TAKE_AWAY ->
+                            "Pesanan Take Away yang sudah dibayar akan muncul di sini untuk verifikasi akhir."
+                        isFiltered ->
+                            "Coba ubah filter status atau kata kunci pencarian meja."
+                        else ->
+                            "Tambahkan daftar meja terlebih dahulu di menu Settings."
                     },
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -704,13 +812,23 @@ private fun TableGridContent(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
-                    onClick = if (isFiltered) onResetFilters else onOpenSettingsClick,
+                    onClick = when {
+                        activeFilter == TableFilter.TAKE_AWAY -> onStartTakeAwayClick
+                        isFiltered -> onResetFilters
+                        else -> onOpenSettingsClick
+                    },
                     shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = KasaInk),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (activeFilter == TableFilter.TAKE_AWAY) KasaTakeAway else KasaInk
+                    ),
                     modifier = Modifier.height(44.dp)
                 ) {
                     Text(
-                        text = if (isFiltered) "RESET FILTER" else "BUKA SETTINGS",
+                        text = when {
+                            activeFilter == TableFilter.TAKE_AWAY -> "+ BUAT PESANAN TAKE AWAY"
+                            isFiltered -> "RESET FILTER"
+                            else -> "BUKA SETTINGS"
+                        },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.6.sp,
@@ -726,12 +844,121 @@ private fun TableGridContent(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(tables, key = { it.id }) { slot ->
-                    TableSlotCard(
-                        slot = slot,
-                        onClick = { onTableClick(slot) }
-                    )
+                if (showTakeAwayCards) {
+                    items(takeAwayOrders, key = { "ta_${it.order.id}" }) { orderWithItems ->
+                        TakeAwayVerificationCard(
+                            orderWithItems = orderWithItems,
+                            onClick = { onTakeAwayOrderClick(orderWithItems) },
+                            onVerifyClick = { onQuickVerifyTakeAway(orderWithItems.order.id) }
+                        )
+                    }
                 }
+                if (showTableCards) {
+                    items(tables, key = { it.id }) { slot ->
+                        TableSlotCard(
+                            slot = slot,
+                            onClick = { onTableClick(slot) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TakeAwayVerificationCard(
+    orderWithItems: DiningOrderWithItems,
+    onClick: () -> Unit,
+    onVerifyClick: () -> Unit
+) {
+    val order = orderWithItems.order
+    val itemCount = orderWithItems.items.sumOf { it.quantity }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 168.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(KasaTakeAwayBg)
+            .border(2.dp, KasaTakeAway, RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(KasaTakeAwayBadge)
+                    .border(1.dp, KasaTakeAway, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = formatOrderNumber(order.orderNumber),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = KasaTakeAwayDark
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(KasaTakeAway)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "LUNAS",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.6.sp,
+                    color = Color.White
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Column {
+            Text(
+                text = order.tableName,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = KasaTakeAwayDark,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "$itemCount Item • ${order.paymentMethod ?: "Cash"} • ${formatRupiah(order.grandTotal)}",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = KasaTakeAwayDark,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(KasaTakeAway)
+                    .clickable { onVerifyClick() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "VERIFIKASI SELESAI",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.5.sp,
+                    color = Color.White
+                )
             }
         }
     }
@@ -1178,7 +1405,10 @@ private fun MenuCatalogCard(
 @Composable
 private fun TableGridRightPanel(
     occupiedTables: List<TableSlotUi>,
+    pendingVerificationOrders: List<DiningOrderWithItems>,
     onSelectOccupiedTable: (TableSlotUi) -> Unit,
+    onSelectTakeAwayOrder: (DiningOrderWithItems) -> Unit,
+    onStartTakeAwayClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1195,34 +1425,51 @@ private fun TableGridRightPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "DINE-IN",
-                    fontSize = 24.sp,
+                    text = "ANTRIAN AKTIF",
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = KasaInk,
                     letterSpacing = (-0.5).sp
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (occupiedTables.isNotEmpty()) KasaOrange else KasaSurface)
-                        .border(
-                            width = 1.dp,
-                            color = if (occupiedTables.isNotEmpty()) KasaOrange else KasaLine,
-                            shape = RoundedCornerShape(6.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (pendingVerificationOrders.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(KasaTakeAway)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${pendingVerificationOrders.size} TAKE AWAY",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (occupiedTables.isNotEmpty()) KasaOrange else KasaSurface)
+                            .border(
+                                width = 1.dp,
+                                color = if (occupiedTables.isNotEmpty()) KasaOrange else KasaLine,
+                                shape = RoundedCornerShape(6.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${occupiedTables.size} MEJA",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (occupiedTables.isNotEmpty()) Color.White else KasaMuted
                         )
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "${occupiedTables.size} MEJA AKTIF",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (occupiedTables.isNotEmpty()) Color.White else KasaMuted
-                    )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Ketuk meja di panel kiri untuk memulai pesanan baru atau kelola tagihan meja aktif.",
+                text = "Pilih meja untuk Dine-In, verifikasi pesanan Take Away lunas, atau buat Take Away baru.",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = KasaMuted
@@ -1236,7 +1483,7 @@ private fun TableGridRightPanel(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            if (occupiedTables.isEmpty()) {
+            if (occupiedTables.isEmpty() && pendingVerificationOrders.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1261,14 +1508,14 @@ private fun TableGridRightPanel(
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Belum ada meja yang terisi",
+                        text = "Belum ada antrian aktif",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = KasaInk
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Pilih meja putih di sebelah kiri, masukkan jumlah orang, lalu pilih menu.",
+                        text = "Pilih meja di kiri untuk Dine-In, atau tekan tombol Take Away di bawah.",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = KasaMuted,
@@ -1281,70 +1528,145 @@ private fun TableGridRightPanel(
                     contentPadding = PaddingValues(20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    item(key = "active_header") {
-                        Text(
-                            text = "OPEN BILL MEJA AKTIF",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = KasaMuted,
-                            letterSpacing = 0.6.sp
-                        )
-                    }
+                    if (pendingVerificationOrders.isNotEmpty()) {
+                        item(key = "takeaway_header") {
+                            Text(
+                                text = "VERIFIKASI TAKE AWAY (LUNAS)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = KasaTakeAwayDark,
+                                letterSpacing = 0.6.sp
+                            )
+                        }
 
-                    items(occupiedTables, key = { it.id }) { slot ->
-                        val activeOrder = slot.activeOrder ?: return@items
-                        val itemCount = activeOrder.items.sumOf { it.quantity }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(KasaOrangeBg)
-                                .border(1.5.dp, KasaOrange, RoundedCornerShape(8.dp))
-                                .clickable { onSelectOccupiedTable(slot) }
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = slot.name,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = KasaOrangeDark
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(KasaOrangeBadge)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                        items(pendingVerificationOrders, key = { "rp_ta_${it.order.id}" }) { orderWithItems ->
+                            val itemCount = orderWithItems.items.sumOf { it.quantity }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(KasaTakeAwayBg)
+                                    .border(1.5.dp, KasaTakeAway, RoundedCornerShape(8.dp))
+                                    .clickable { onSelectTakeAwayOrder(orderWithItems) }
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
-                                            text = formatOrderNumber(activeOrder.order.orderNumber),
-                                            fontSize = 10.sp,
+                                            text = orderWithItems.order.tableName,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = KasaTakeAwayDark,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(KasaTakeAwayBadge)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = formatOrderNumber(orderWithItems.order.orderNumber),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = KasaTakeAwayDark
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "$itemCount Item • ${orderWithItems.order.paymentMethod ?: "Cash"} • Ketuk verifikasi",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = KasaTakeAwayDark
+                                    )
+                                }
+
+                                Text(
+                                    text = formatRupiah(orderWithItems.order.grandTotal),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = KasaTakeAwayDark
+                                )
+                            }
+                        }
+                    }
+
+                    if (occupiedTables.isNotEmpty()) {
+                        item(key = "active_header") {
+                            Text(
+                                text = "OPEN BILL MEJA AKTIF",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = KasaMuted,
+                                letterSpacing = 0.6.sp,
+                                modifier = Modifier.padding(
+                                    top = if (pendingVerificationOrders.isNotEmpty()) 6.dp else 0.dp
+                                )
+                            )
+                        }
+
+                        items(occupiedTables, key = { it.id }) { slot ->
+                            val activeOrder = slot.activeOrder ?: return@items
+                            val itemCount = activeOrder.items.sumOf { it.quantity }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(KasaOrangeBg)
+                                    .border(1.5.dp, KasaOrange, RoundedCornerShape(8.dp))
+                                    .clickable { onSelectOccupiedTable(slot) }
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = slot.name,
+                                            fontSize = 15.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = KasaOrangeDark
                                         )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(KasaOrangeBadge)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = formatOrderNumber(activeOrder.order.orderNumber),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = KasaOrangeDark
+                                            )
+                                        }
                                     }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "${activeOrder.order.guestCount} Orang • $itemCount Item",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = KasaOrangeDark
+                                    )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
+
                                 Text(
-                                    text = "${activeOrder.order.guestCount} Orang • $itemCount Item",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = formatRupiah(activeOrder.order.grandTotal),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = KasaOrangeDark
                                 )
                             }
-
-                            Text(
-                                text = formatRupiah(activeOrder.order.grandTotal),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = KasaOrangeDark
-                            )
                         }
                     }
                 }
@@ -1358,44 +1680,24 @@ private fun TableGridRightPanel(
                 .fillMaxWidth()
                 .background(KasaSurface)
                 .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "TOTAL TAGIHAN",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = KasaMuted
-                )
-                Text(
-                    text = formatRupiah(0L),
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = KasaMuted
-                )
-            }
-
             Button(
-                onClick = {},
-                enabled = false,
+                onClick = onStartTakeAwayClick,
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(
-                    disabledContainerColor = KasaDisabledBg,
-                    disabledContentColor = KasaMuted
+                    containerColor = KasaTakeAway,
+                    contentColor = Color.White
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
             ) {
                 Text(
-                    text = "PILIH MEJA TERLEBIH DAHULU",
-                    fontSize = 13.sp,
+                    text = "+ PESANAN TAKE AWAY",
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.6.sp
+                    letterSpacing = 0.8.sp
                 )
             }
         }
@@ -1407,8 +1709,11 @@ private fun ActiveOrderRightPanel(
     stage: DashboardStage.MenuOrder,
     cartEntries: List<DraftCartItem>,
     totals: OrderTotals,
+    selectedPaymentMethod: String,
     isProcessing: Boolean,
     onEditGuestCountClick: () -> Unit,
+    onCustomerNameChange: (String) -> Unit,
+    onPaymentMethodSelected: (String) -> Unit,
     onClearCartClick: () -> Unit,
     onCancelOpenOrderClick: () -> Unit,
     onAdjustItemQuantity: (String, Int) -> Unit,
@@ -1530,53 +1835,116 @@ private fun ActiveOrderRightPanel(
                 }
             }
 
-            // Dine-In Info + Editable Guest Count Pill
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(KasaSurface)
-                    .border(1.dp, KasaLine, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "MODE: DINE-IN",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = KasaInk,
-                    letterSpacing = 0.6.sp
-                )
-
+            // Mode Banner: Take Away (Customer Name) OR Dine-In (Editable Guest Count Pill)
+            if (stage.isTakeAway) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KasaTakeAwayBg)
+                        .border(1.dp, KasaTakeAway, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "MODE: TAKE AWAY",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KasaTakeAwayDark,
+                            letterSpacing = 0.6.sp
+                        )
+                        Text(
+                            text = "LANGSUNG BAYAR",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KasaTakeAway
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White)
+                            .border(1.dp, KasaLine, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (stage.customerName.isEmpty()) {
+                            Text(
+                                text = "Nama Pelanggan (Opsional)...",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFF9CA3AF)
+                            )
+                        }
+                        BasicTextField(
+                            value = stage.customerName,
+                            onValueChange = onCustomerNameChange,
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = KasaInk
+                            ),
+                            cursorBrush = SolidColor(KasaTakeAway),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            } else {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.White)
-                        .border(1.dp, KasaLine, RoundedCornerShape(6.dp))
-                        .clickable { onEditGuestCountClick() }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KasaSurface)
+                        .border(1.dp, KasaLine, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Group,
-                        contentDescription = "Jumlah Tamu",
-                        tint = KasaAccent,
-                        modifier = Modifier.size(15.dp)
-                    )
                     Text(
-                        text = "${stage.guestCount} Orang",
-                        fontSize = 12.sp,
+                        text = "MODE: DINE-IN",
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = KasaInk
+                        color = KasaInk,
+                        letterSpacing = 0.6.sp
                     )
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = "Ubah Jumlah Tamu",
-                        tint = KasaMuted,
-                        modifier = Modifier.size(13.dp)
-                    )
+
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White)
+                            .border(1.dp, KasaLine, RoundedCornerShape(6.dp))
+                            .clickable { onEditGuestCountClick() }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Group,
+                            contentDescription = "Jumlah Tamu",
+                            tint = KasaAccent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "${stage.guestCount} Orang",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KasaInk
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Ubah Jumlah Tamu",
+                            tint = KasaMuted,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1810,7 +2178,82 @@ private fun ActiveOrderRightPanel(
                 }
             }
 
-            if (!stage.isExistingOrder) {
+            if (stage.isTakeAway) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "TIPE PEMBAYARAN",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = KasaMuted,
+                        letterSpacing = 0.6.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("Cash", "QRIS", "Card").forEach { method ->
+                            val active = selectedPaymentMethod == method
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) KasaInk else Color.White)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (active) KasaInk else KasaLine,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable(enabled = !isProcessing) {
+                                        onPaymentMethodSelected(method)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = method.uppercase(),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (active) Color.White else KasaInk
+                                )
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = onPayClick,
+                        enabled = cartEntries.isNotEmpty() && !isProcessing,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = KasaTakeAway,
+                            contentColor = Color.White,
+                            disabledContainerColor = KasaDisabledBg,
+                            disabledContentColor = KasaMuted
+                        ),
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "BAYAR ($selectedPaymentMethod)".uppercase(),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.6.sp
+                            )
+                            Text(
+                                text = formatRupiah(totals.grandTotal),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+            } else if (!stage.isExistingOrder) {
                 Button(
                     onClick = onSubmitOrderClick,
                     enabled = cartEntries.isNotEmpty() && !isProcessing,
@@ -2110,11 +2553,13 @@ private fun PaymentCheckoutDialog(
     guestCount: Int,
     orderNumberLabel: String,
     totals: OrderTotals,
+    isTakeAway: Boolean = false,
+    initialMethod: String = "Cash",
     isProcessing: Boolean,
     onDismiss: () -> Unit,
     onConfirmPayment: (method: String, cashReceived: Long?) -> Unit
 ) {
-    var selectedMethod by remember { mutableStateOf("Cash") }
+    var selectedMethod by remember(initialMethod) { mutableStateOf(initialMethod) }
     var cashDigits by remember(totals.grandTotal) { mutableStateOf(totals.grandTotal.toString()) }
 
     val cashAmount = cashDigits.toLongOrNull() ?: 0L
@@ -2143,10 +2588,10 @@ private fun PaymentCheckoutDialog(
                 ) {
                     Column {
                         Text(
-                            text = "PEMBAYARAN DINE-IN",
+                            text = if (isTakeAway) "PEMBAYARAN TAKE AWAY" else "PEMBAYARAN DINE-IN",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = KasaAccent,
+                            color = if (isTakeAway) KasaTakeAway else KasaAccent,
                             letterSpacing = 1.sp
                         )
                         Text(
@@ -2156,7 +2601,11 @@ private fun PaymentCheckoutDialog(
                             color = KasaInk
                         )
                         Text(
-                            text = "$guestCount Orang • ${totals.totalQty} Item",
+                            text = if (isTakeAway) {
+                                "${totals.totalQty} Item • Take Away"
+                            } else {
+                                "$guestCount Orang • ${totals.totalQty} Item"
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = KasaMuted
@@ -2485,13 +2934,17 @@ private fun ReceiptConfirmationDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Meja / Metode",
+                            text = if (receipt.isTakeAway) "Tipe / Metode" else "Meja / Metode",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = KasaMuted
                         )
                         Text(
-                            text = "${receipt.tableName} (${receipt.guestCount} Org) • ${receipt.paymentMethod}",
+                            text = if (receipt.isTakeAway) {
+                                "${receipt.tableName} • ${receipt.paymentMethod}"
+                            } else {
+                                "${receipt.tableName} (${receipt.guestCount} Org) • ${receipt.paymentMethod}"
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = KasaInk
@@ -2570,6 +3023,24 @@ private fun ReceiptConfirmationDialog(
                         }
                     }
 
+                    if (receipt.isTakeAway) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(KasaTakeAwayBg)
+                                .border(1.dp, KasaTakeAway, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = "Pesanan masuk ke tab TAKE AWAY di Dashboard untuk verifikasi akhir.",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = KasaTakeAwayDark
+                            )
+                        }
+                    }
+
                     Button(
                         onClick = onStartNextOrder,
                         shape = RoundedCornerShape(8.dp),
@@ -2579,7 +3050,7 @@ private fun ReceiptConfirmationDialog(
                             .height(48.dp)
                     ) {
                         Text(
-                            text = "SELESAI / KEMBALI KE MEJA",
+                            text = if (receipt.isTakeAway) "KEMBALI KE DASHBOARD" else "SELESAI / KEMBALI KE MEJA",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 0.6.sp,
@@ -2682,4 +3153,186 @@ private fun DiscardDraftConfirmationDialog(
             }
         }
     )
+}
+
+@Composable
+private fun TakeAwayVerificationDialog(
+    orderWithItems: DiningOrderWithItems,
+    isProcessing: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmVerify: () -> Unit
+) {
+    val order = orderWithItems.order
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = Color.White,
+            border = BorderStroke(2.dp, KasaTakeAway),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(KasaTakeAway)
+                        .padding(20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "VERIFIKASI TERAKHIR TAKE AWAY",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White.copy(alpha = 0.85f),
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "${formatOrderNumber(order.orderNumber)} • ${order.tableName}",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Tutup",
+                            tint = Color.White
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(KasaTakeAwayBg)
+                            .border(1.dp, KasaTakeAwayBadge, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "STATUS PEMBAYARAN",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KasaTakeAwayDark
+                        )
+                        Text(
+                            text = "LUNAS • ${order.paymentMethod ?: "Cash"}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KasaTakeAwayDark
+                        )
+                    }
+
+                    Text(
+                        text = "RINCIAN ITEM UNTUK DISERAHKAN",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = KasaMuted,
+                        letterSpacing = 0.6.sp
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 200.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        orderWithItems.items.forEach { item ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${item.quantity}× ${item.itemTitle}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KasaInk
+                                )
+                                Text(
+                                    text = formatRupiah(item.unitPrice * item.quantity),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = KasaInk
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(thickness = 1.dp, color = KasaLine)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "TOTAL DIBAYAR",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KasaMuted
+                        )
+                        Text(
+                            text = formatRupiah(order.grandTotal),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KasaInk
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            enabled = !isProcessing,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, KasaLine),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Text(
+                                text = "TUTUP",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = KasaMuted
+                            )
+                        }
+                        Button(
+                            onClick = onConfirmVerify,
+                            enabled = !isProcessing,
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = KasaTakeAway),
+                            modifier = Modifier
+                                .weight(1.7f)
+                                .height(48.dp)
+                        ) {
+                            Text(
+                                text = "VERIFIKASI & SELESAI",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.6.sp,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

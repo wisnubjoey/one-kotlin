@@ -10,9 +10,12 @@ import java.util.UUID
 
 object OrderStatus {
     const val OPEN = "OPEN"
+    const val WAITING_VERIFICATION = "WAITING_VERIFICATION"
     const val PAID = "PAID"
     const val CANCELLED = "CANCELLED"
 }
+
+const val TAKE_AWAY_TABLE_ID = "TAKE_AWAY"
 
 @Entity(
     tableName = "dining_orders",
