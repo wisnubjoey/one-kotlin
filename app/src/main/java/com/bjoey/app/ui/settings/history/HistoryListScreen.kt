@@ -56,10 +56,11 @@ import com.bjoey.app.ui.settings.menu.formatRupiah
 fun HistoryListScreen(
     orders: List<OrderHistoryEntry>,
     summary: HistorySummary,
-    selectedStatusFilter: HistoryStatusFilter,
+    filterCounts: HistoryFilterCounts,
+    selectedFilter: HistoryFilter,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
-    onStatusFilterSelected: (HistoryStatusFilter) -> Unit,
+    onFilterSelected: (HistoryFilter) -> Unit,
     onOrderClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     onBackClick: (() -> Unit)? = null
@@ -87,20 +88,24 @@ fun HistoryListScreen(
         HorizontalDivider(thickness = 1.dp, color = HistoryColors.BorderDefault)
 
         StatusFilterStrip(
-            summary = summary,
-            selectedFilter = selectedStatusFilter,
-            onFilterSelected = onStatusFilterSelected
+            filterCounts = filterCounts,
+            selectedFilter = selectedFilter,
+            onFilterSelected = onFilterSelected
         )
 
         HorizontalDivider(thickness = 1.dp, color = HistoryColors.BorderDefault)
 
         if (orders.isEmpty()) {
-            val isFiltered = searchQuery.isNotBlank() || selectedStatusFilter != HistoryStatusFilter.ALL
+            val isFiltered = searchQuery.isNotBlank() ||
+                selectedFilter == HistoryFilter.PAID ||
+                selectedFilter == HistoryFilter.OPEN ||
+                selectedFilter == HistoryFilter.CANCELLED
             HistoryEmptyState(
                 isFiltered = isFiltered,
+                isTodayFilter = selectedFilter == HistoryFilter.TODAY,
                 onResetFilters = {
                     onSearchQueryChange("")
-                    onStatusFilterSelected(HistoryStatusFilter.ALL)
+                    onFilterSelected(HistoryFilter.TODAY)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -323,9 +328,9 @@ private fun SummaryMetricCard(
 
 @Composable
 private fun StatusFilterStrip(
-    summary: HistorySummary,
-    selectedFilter: HistoryStatusFilter,
-    onFilterSelected: (HistoryStatusFilter) -> Unit
+    filterCounts: HistoryFilterCounts,
+    selectedFilter: HistoryFilter,
+    onFilterSelected: (HistoryFilter) -> Unit
 ) {
     Surface(
         color = HistoryColors.CardSurface,
@@ -337,12 +342,13 @@ private fun StatusFilterStrip(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            items(HistoryStatusFilter.entries) { filter ->
+            items(HistoryFilter.entries) { filter ->
                 val count = when (filter) {
-                    HistoryStatusFilter.ALL -> summary.totalOrders
-                    HistoryStatusFilter.PAID -> summary.paidCount
-                    HistoryStatusFilter.OPEN -> summary.openCount
-                    HistoryStatusFilter.CANCELLED -> summary.cancelledCount
+                    HistoryFilter.TODAY -> filterCounts.today
+                    HistoryFilter.ALL -> filterCounts.all
+                    HistoryFilter.PAID -> filterCounts.paid
+                    HistoryFilter.OPEN -> filterCounts.open
+                    HistoryFilter.CANCELLED -> filterCounts.cancelled
                 }
                 val selected = selectedFilter == filter
                 Surface(
@@ -542,6 +548,7 @@ internal fun OrderStatusBadge(status: String) {
 @Composable
 private fun HistoryEmptyState(
     isFiltered: Boolean,
+    isTodayFilter: Boolean,
     onResetFilters: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -572,17 +579,21 @@ private fun HistoryEmptyState(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = if (isFiltered) "Riwayat order tidak ditemukan" else "Belum ada riwayat order",
+                text = when {
+                    isFiltered -> "Riwayat order tidak ditemukan"
+                    isTodayFilter -> "Belum ada order hari ini"
+                    else -> "Belum ada riwayat order"
+                },
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = HistoryColors.TextPrimary
             )
 
             Text(
-                text = if (isFiltered) {
-                    "Coba ubah filter status atau kata kunci pencarian."
-                } else {
-                    "Order Dine-In yang Anda buat di POS kasir akan tercatat di sini."
+                text = when {
+                    isFiltered -> "Coba ubah filter status atau kata kunci pencarian."
+                    isTodayFilter -> "Order yang dibuat hari ini akan muncul di sini. Pilih \"Semua\" untuk melihat riwayat sebelumnya."
+                    else -> "Order Dine-In yang Anda buat di POS kasir akan tercatat di sini."
                 },
                 fontSize = 14.sp,
                 color = HistoryColors.TextSecondary,

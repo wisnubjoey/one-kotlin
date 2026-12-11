@@ -27,8 +27,9 @@ fun HistoryNavigation(
     val navController = rememberNavController()
     val filteredOrders by viewModel.filteredOrders.collectAsStateWithLifecycle()
     val summary by viewModel.summary.collectAsStateWithLifecycle()
+    val filterCounts by viewModel.filterCounts.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val selectedStatusFilter by viewModel.selectedStatusFilter.collectAsStateWithLifecycle()
+    val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
 
     NavHost(
         navController = navController,
@@ -39,10 +40,11 @@ fun HistoryNavigation(
             HistoryListScreen(
                 orders = filteredOrders,
                 summary = summary,
-                selectedStatusFilter = selectedStatusFilter,
+                filterCounts = filterCounts,
+                selectedFilter = selectedFilter,
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::onSearchQueryChange,
-                onStatusFilterSelected = viewModel::onStatusFilterSelected,
+                onFilterSelected = viewModel::onFilterSelected,
                 onOrderClick = { orderId ->
                     navController.navigate("$HISTORY_DETAIL_BASE_ROUTE/$orderId")
                 },

@@ -90,15 +90,15 @@ class DashboardViewModelTest {
         assertEquals(4, menuStage.guestCount)
         assertFalse(menuStage.isExistingOrder)
 
-        // Add menu item (Iced Americano: 25,000 * 2 = 50,000 + 11% tax 5,500 = 55,500)
+        // Add menu item (Iced Americano: 25,000 * 2 = 50,000, no tax)
         val americano = vm.menuItems.value.first { it.id == "menu-01" }
         vm.addMenuItemToCart(americano)
         vm.addMenuItemToCart(americano)
         val totals = calculateOrderTotals(vm.draftCart.value.values)
         assertEquals(2, totals.totalQty)
         assertEquals(50_000L, totals.subtotal)
-        assertEquals(5_500L, totals.taxAmount)
-        assertEquals(55_500L, totals.grandTotal)
+        assertEquals(0L, totals.taxAmount)
+        assertEquals(50_000L, totals.grandTotal)
 
         // Submit ORDER -> returns to TableGrid and table turns occupied (orange)
         vm.submitOrder(shiftSessionId = "session-1", shiftName = "Shift Pagi")
@@ -109,7 +109,7 @@ class DashboardViewModelTest {
         assertTrue(updatedTable1.isOccupied)
         assertEquals(1, updatedTable1.activeOrder?.order?.orderNumber)
         assertEquals(4, updatedTable1.activeOrder?.order?.guestCount)
-        assertEquals(55_500L, updatedTable1.activeOrder?.order?.grandTotal)
+        assertEquals(50_000L, updatedTable1.activeOrder?.order?.grandTotal)
         assertEquals("Shift Pagi", updatedTable1.activeOrder?.order?.shiftName)
         assertEquals(1, orderDao.allOrders().size)
 
@@ -150,14 +150,14 @@ class DashboardViewModelTest {
         vm.updateActiveGuestCount(3)
         assertTrue(vm.hasUnsavedChanges())
 
-        // Update Order -> remains orange with updated total (28,000 + 24,000 = 52,000 + 5,720 = 57,720)
+        // Update Order -> remains orange with updated total (28,000 + 24,000 = 52,000)
         // Editing from a different shift must keep the order's original shift.
         vm.submitOrder(shiftSessionId = "session-2", shiftName = "Shift Malam")
         assertTrue(vm.stage.value is DashboardStage.TableGrid)
         val reOccupiedTable2 = vm.tableSlots.value.first { it.id == "table-02" }
         assertTrue(reOccupiedTable2.isOccupied)
         assertEquals(3, reOccupiedTable2.activeOrder?.order?.guestCount)
-        assertEquals(57_720L, reOccupiedTable2.activeOrder?.order?.grandTotal)
+        assertEquals(52_000L, reOccupiedTable2.activeOrder?.order?.grandTotal)
         assertEquals("Shift Pagi", reOccupiedTable2.activeOrder?.order?.shiftName)
 
         // Tap orange table-02 again and pay with Cash Rp 100,000
@@ -185,9 +185,9 @@ class DashboardViewModelTest {
         assertFalse(vm.showPaymentDialog.value)
         val receipt = vm.completedReceipt.value
         assertNotNull(receipt)
-        assertEquals(57_720L, receipt?.grandTotal)
+        assertEquals(52_000L, receipt?.grandTotal)
         assertEquals(100_000L, receipt?.cashReceived)
-        assertEquals(42_280L, receipt?.changeAmount)
+        assertEquals(48_000L, receipt?.changeAmount)
         assertEquals("Cash", receipt?.paymentMethod)
 
         vm.dismissReceiptAndReturnToTables()
@@ -226,6 +226,8 @@ class DashboardViewModelTest {
         assertTrue(vm.stage.value is DashboardStage.TableGrid)
         assertFalse(vm.tableSlots.value.first { it.id == "table-03" }.isOccupied)
         assertEquals(OrderStatus.CANCELLED, orderDao.allOrders().first().order.status)
+        assertEquals(0L, orderDao.allOrders().first().order.grandTotal)
+        assertEquals(0L, orderDao.allOrders().first().order.taxAmount)
 
         jobs.forEach { it.cancel() }
     }
@@ -366,6 +368,10 @@ class DashboardViewModelTest {
 
         override fun observeAllOrdersWithItems(): Flow<List<DiningOrderWithItems>> = orders
 
+        override suspend fun getOrdersForSync(limit: Int): List<DiningOrderWithItems> {
+            return orders.value.sortedByDescending { it.order.createdAt }.take(limit)
+        }
+
         override suspend fun getNextOrderNumber(): Int {
             return (orders.value.maxOfOrNull { it.order.orderNumber } ?: 0) + 1
         }
@@ -442,6 +448,8 @@ class DashboardViewModelTest {
                     entry.copy(
                         order = entry.order.copy(
                             status = OrderStatus.CANCELLED,
+                            grandTotal = 0L,
+                            taxAmount = 0L,
                             updatedAt = closedAt,
                             closedAt = closedAt
                         )

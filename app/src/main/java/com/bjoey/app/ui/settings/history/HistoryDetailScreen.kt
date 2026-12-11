@@ -243,7 +243,10 @@ fun HistoryDetailScreen(
                             HorizontalDivider(thickness = 1.dp, color = HistoryColors.BorderDefault)
 
                             DetailRow(label = "Subtotal", value = formatRupiah(entry.subtotal))
-                            DetailRow(label = "Tax (11% PPN)", value = formatRupiah(entry.taxAmount))
+                            // Legacy orders created before tax was disabled still show their tax line.
+                            if (entry.taxAmount > 0L) {
+                                DetailRow(label = "Tax (11% PPN)", value = formatRupiah(entry.taxAmount))
+                            }
 
                             HorizontalDivider(thickness = 1.dp, color = HistoryColors.BorderFocused)
 

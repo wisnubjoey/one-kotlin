@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
-import kotlin.math.roundToLong
 
 enum class TableFilter {
     ALL,
@@ -94,8 +93,9 @@ sealed interface DashboardStage {
 fun calculateOrderTotals(items: Collection<DraftCartItem>): OrderTotals {
     val totalQty = items.sumOf { it.quantity }
     val subtotal = items.sumOf { it.unitPrice * it.quantity }
-    val taxAmount = (subtotal * 0.11).roundToLong()
-    val grandTotal = subtotal + taxAmount
+    // Tax is disabled: totals equal the subtotal, and new orders persist taxAmount = 0.
+    val taxAmount = 0L
+    val grandTotal = subtotal
     return OrderTotals(
         totalQty = totalQty,
         subtotal = subtotal,

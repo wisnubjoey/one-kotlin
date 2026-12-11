@@ -2136,23 +2136,6 @@ private fun ActiveOrderRightPanel(
                         color = KasaInk
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Tax (11% PPN)",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = KasaMuted
-                    )
-                    Text(
-                        text = formatRupiah(totals.taxAmount),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = KasaInk
-                    )
-                }
 
                 HorizontalDivider(
                     thickness = 1.dp,
@@ -2640,13 +2623,6 @@ private fun PaymentCheckoutDialog(
                     ) {
                         Text("Subtotal", fontSize = 12.sp, color = KasaMuted, fontWeight = FontWeight.SemiBold)
                         Text(formatRupiah(totals.subtotal), fontSize = 12.sp, color = KasaInk, fontWeight = FontWeight.Bold)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Tax (11% PPN)", fontSize = 12.sp, color = KasaMuted, fontWeight = FontWeight.SemiBold)
-                        Text(formatRupiah(totals.taxAmount), fontSize = 12.sp, color = KasaInk, fontWeight = FontWeight.Bold)
                     }
                     HorizontalDivider(thickness = 1.dp, color = KasaLine, modifier = Modifier.padding(vertical = 2.dp))
                     Row(

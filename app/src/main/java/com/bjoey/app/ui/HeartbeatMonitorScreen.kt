@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.SensorsOff
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -44,6 +45,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bjoey.app.data.ServerConfigManager
 import com.bjoey.app.data.local.entity.StartedShiftSession
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -78,6 +82,79 @@ data class SyncLogItem(
     val summary: String,
     val detail: String
 )
+
+private val ServerDialogAccent = Color(0xFFC02C12)
+private val ServerDialogTextPrimary = Color(0xFF111827)
+private val ServerDialogTextSecondary = Color(0xFF4B5563)
+
+/**
+ * Shared server URL editor used by the login, home, and heartbeat screens.
+ * Users only need to enter a domain; the sync path is appended automatically.
+ */
+@Composable
+fun ServerUrlSettingsDialog(
+    currentUrl: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var urlInput by remember(currentUrl) { mutableStateOf(currentUrl) }
+    val previewEndpoint =
+        ServerConfigManager.normalizeBaseUrl(urlInput) + ServerConfigManager.SYNC_SHIFT_PATH
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Pengaturan Server URL",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = ServerDialogTextPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Masukkan domain server (tanpa path). Path " +
+                        "${ServerConfigManager.SYNC_SHIFT_PATH} ditambahkan otomatis.",
+                    fontSize = 13.sp,
+                    color = ServerDialogTextSecondary
+                )
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it },
+                    singleLine = true,
+                    label = { Text("Domain Server") },
+                    placeholder = { Text("example.trycloudflare.com") },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ServerDialogAccent,
+                        focusedLabelColor = ServerDialogAccent,
+                        cursorColor = ServerDialogAccent
+                    )
+                )
+                Text(
+                    text = "Endpoint: $previewEndpoint",
+                    fontSize = 12.sp,
+                    color = ServerDialogTextSecondary,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(urlInput) },
+                colors = ButtonDefaults.buttonColors(containerColor = ServerDialogAccent)
+            ) {
+                Text("Simpan", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = ServerDialogTextSecondary)
+            }
+        }
+    )
+}
 
 /**
  * Dedicated screen for monitoring server heartbeat connection, manual sync,
@@ -219,7 +296,8 @@ fun HeartbeatMonitorScreen(
                     }
 
                     Text(
-                        text = "Session: ${session.session.id.take(8)}... | Endpoint: $baseUrl",
+                        text = "Session: ${session.session.id.take(8)}... | Endpoint: " +
+                            "${ServerConfigManager.normalizeBaseUrl(baseUrl)}${ServerConfigManager.SYNC_SHIFT_PATH}",
                         fontSize = 12.sp,
                         color = Color(0xFF6B7280),
                         maxLines = 1,

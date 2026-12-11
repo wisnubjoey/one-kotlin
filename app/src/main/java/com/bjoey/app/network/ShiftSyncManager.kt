@@ -3,6 +3,7 @@ package com.bjoey.app.network
 import android.util.Log
 import com.bjoey.app.data.ServerConfigManager
 import com.bjoey.app.data.local.AppDatabase
+import com.bjoey.app.data.local.entity.OrderStatus
 import com.bjoey.app.data.local.entity.StartedShiftSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,6 +11,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -36,13 +38,46 @@ class ShiftSyncManager(
     suspend fun syncShiftSession(startedSession: StartedShiftSession): SyncResult = withContext(Dispatchers.IO) {
         val timestamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         val baseUrl = serverConfigManager.getBaseUrl().trimEnd('/')
-        val endpoint = "$baseUrl/api/pos/sync-shift"
+        val endpoint = "$baseUrl${ServerConfigManager.SYNC_SHIFT_PATH}"
+
+        val orders = runCatching {
+            database.orderDao().getOrdersForSync(ORDER_SYNC_LIMIT)
+        }.getOrElse { throwable ->
+            Log.e(TAG, "Gagal membaca order untuk sync", throwable)
+            emptyList()
+        }.sortedBy { it.order.createdAt }
+
+        val ordersArray = JSONArray().apply {
+            orders.forEach { row ->
+                val isCancelled = row.order.status == OrderStatus.CANCELLED
+                put(JSONObject().apply {
+                    put("orderId", row.order.id)
+                    put("orderNumber", row.order.orderNumber)
+                    put("tableName", row.order.tableName)
+                    put("guestCount", row.order.guestCount)
+                    put("status", row.order.status)
+                    put("createdAt", row.order.createdAt)
+                    // Cancelled orders never contribute revenue; keep the payload in sync with local state.
+                    put("grandTotal", if (isCancelled) 0L else row.order.grandTotal)
+                    put("items", JSONArray().apply {
+                        row.items.forEach { item ->
+                            put(JSONObject().apply {
+                                put("title", item.itemTitle)
+                                put("quantity", item.quantity)
+                                put("price", item.unitPrice)
+                            })
+                        }
+                    })
+                })
+            }
+        }
 
         val payloadJson = JSONObject().apply {
             put("sessionId", startedSession.session.id)
             put("shiftName", startedSession.shift.name)
             put("openedAt", startedSession.session.openedAt)
             put("deviceId", DEVICE_ID)
+            put("orders", ordersArray)
         }.toString()
 
         try {
@@ -115,6 +150,10 @@ class ShiftSyncManager(
         private const val TAG = "ShiftSyncManager"
         private const val API_KEY = "pos-secret-123"
         private const val DEVICE_ID = "Tablet-POS-1"
+
+        // Batas jumlah order terbaru yang dikirim tiap heartbeat.
+        private const val ORDER_SYNC_LIMIT = 200
+
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }

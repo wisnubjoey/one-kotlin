@@ -25,6 +25,10 @@ interface OrderDao {
     @Query("SELECT * FROM dining_orders ORDER BY createdAt DESC, orderNumber DESC")
     fun observeAllOrdersWithItems(): Flow<List<DiningOrderWithItems>>
 
+    @Transaction
+    @Query("SELECT * FROM dining_orders ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun getOrdersForSync(limit: Int): List<DiningOrderWithItems>
+
     @Query("SELECT COALESCE(MAX(orderNumber), 0) + 1 FROM dining_orders")
     suspend fun getNextOrderNumber(): Int
 
@@ -87,6 +91,8 @@ interface OrderDao {
         """
         UPDATE dining_orders
         SET status = '${OrderStatus.CANCELLED}',
+            grandTotal = 0,
+            taxAmount = 0,
             updatedAt = :closedAt,
             closedAt = :closedAt
         WHERE id = :orderId
