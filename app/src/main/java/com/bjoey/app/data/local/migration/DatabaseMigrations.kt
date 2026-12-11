@@ -125,9 +125,29 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `dining_orders` ADD COLUMN `shiftName` TEXT NOT NULL DEFAULT ''"
+            )
+            db.execSQL(
+                """
+                UPDATE `dining_orders`
+                SET `shiftName` = COALESCE((
+                    SELECT `shifts`.`name`
+                    FROM `shift_sessions`
+                    INNER JOIN `shifts` ON `shifts`.`id` = `shift_sessions`.`shiftId`
+                    WHERE `shift_sessions`.`id` = `dining_orders`.`shiftSessionId`
+                ), 'Shift Tidak Diketahui')
+                """.trimIndent()
+            )
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_2_3,
         MIGRATION_3_4,
-        MIGRATION_4_5
+        MIGRATION_4_5,
+        MIGRATION_5_6
     )
 }

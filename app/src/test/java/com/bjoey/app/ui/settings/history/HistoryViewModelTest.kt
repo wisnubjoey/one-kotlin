@@ -46,6 +46,7 @@ class HistoryViewModelTest {
                 tableName = "Meja 01",
                 guestCount = 2,
                 shiftSessionId = "session-1",
+                shiftName = "Shift Pagi",
                 status = OrderStatus.PAID,
                 paymentMethod = "Cash",
                 subtotal = 50_000L,
@@ -78,6 +79,7 @@ class HistoryViewModelTest {
                 tableName = "Meja 02",
                 guestCount = 4,
                 shiftSessionId = "session-1",
+                shiftName = "Shift Pagi",
                 status = OrderStatus.OPEN,
                 paymentMethod = null,
                 subtotal = 32_000L,
@@ -107,6 +109,7 @@ class HistoryViewModelTest {
                 tableName = "Meja VIP",
                 guestCount = 3,
                 shiftSessionId = "session-1",
+                shiftName = "Shift Pagi",
                 status = OrderStatus.CANCELLED,
                 paymentMethod = null,
                 subtotal = 24_000L,
@@ -135,6 +138,7 @@ class HistoryViewModelTest {
     @Test
     fun summary_calculatesCountsAndPaidRevenueOnly() = runTest {
         val viewModel = HistoryViewModel(FakeHistoryOrderDao(sampleOrders()))
+        viewModel.onFilterSelected(HistoryFilter.ALL)
         val ordersJob = backgroundScope.launch(testDispatcher) { viewModel.orders.collect {} }
         val summaryJob = backgroundScope.launch(testDispatcher) { viewModel.summary.collect {} }
 
@@ -154,18 +158,21 @@ class HistoryViewModelTest {
         val viewModel = HistoryViewModel(FakeHistoryOrderDao(sampleOrders()))
         val filteredJob = backgroundScope.launch(testDispatcher) { viewModel.filteredOrders.collect {} }
 
+        // Use all dates so the 1970 sample timestamps are not hidden by the default "Hari Ini" filter.
+        viewModel.onFilterSelected(HistoryFilter.ALL)
+
         // Status filter
-        viewModel.onStatusFilterSelected(HistoryStatusFilter.PAID)
+        viewModel.onFilterSelected(HistoryFilter.PAID)
         assertEquals(listOf("ord-1"), viewModel.filteredOrders.value.map { it.id })
 
-        viewModel.onStatusFilterSelected(HistoryStatusFilter.OPEN)
+        viewModel.onFilterSelected(HistoryFilter.OPEN)
         assertEquals(listOf("ord-2"), viewModel.filteredOrders.value.map { it.id })
 
-        viewModel.onStatusFilterSelected(HistoryStatusFilter.CANCELLED)
+        viewModel.onFilterSelected(HistoryFilter.CANCELLED)
         assertEquals(listOf("ord-3"), viewModel.filteredOrders.value.map { it.id })
 
         // Reset to ALL and test search queries
-        viewModel.onStatusFilterSelected(HistoryStatusFilter.ALL)
+        viewModel.onFilterSelected(HistoryFilter.ALL)
 
         viewModel.onSearchQueryChange("ORD-002")
         assertEquals(listOf("ord-2"), viewModel.filteredOrders.value.map { it.id })
@@ -178,6 +185,9 @@ class HistoryViewModelTest {
 
         viewModel.onSearchQueryChange("cash")
         assertEquals(listOf("ord-1"), viewModel.filteredOrders.value.map { it.id })
+
+        viewModel.onSearchQueryChange("Shift Pagi")
+        assertEquals(3, viewModel.filteredOrders.value.size)
 
         viewModel.onSearchQueryChange("")
         assertEquals(3, viewModel.filteredOrders.value.size)
@@ -193,10 +203,60 @@ class HistoryViewModelTest {
         val entry = viewModel.getOrderById("ord-1")
         assertNotNull(entry)
         assertEquals("#ORD-001", entry?.displayOrderNumber)
+        assertEquals("Shift Pagi", entry?.shiftLabel)
         assertEquals(44_500L, entry?.changeAmount)
         assertNull(viewModel.getOrderById("missing-id"))
 
         ordersJob.cancel()
+    }
+
+    @Test
+    fun todayFilter_isDefaultAndExcludesOlderOrders() = runTest {
+        val now = System.currentTimeMillis()
+        val todayOrder = DiningOrderWithItems(
+            order = DiningOrderEntity(
+                id = "today-1",
+                orderNumber = 10,
+                tableId = "table-01",
+                tableName = "Meja 01",
+                guestCount = 2,
+                shiftSessionId = "session-1",
+                shiftName = "Shift Pagi",
+                status = OrderStatus.PAID,
+                subtotal = 50_000L,
+                taxAmount = 5_500L,
+                grandTotal = 55_500L,
+                createdAt = now,
+                updatedAt = now,
+                closedAt = now
+            ),
+            items = emptyList()
+        )
+        val yesterdayOrder = todayOrder.copy(
+            order = todayOrder.order.copy(
+                id = "yesterday-1",
+                orderNumber = 9,
+                createdAt = now - 86_400_000L,
+                updatedAt = now - 86_400_000L,
+                closedAt = now - 86_400_000L
+            )
+        )
+
+        val viewModel = HistoryViewModel(FakeHistoryOrderDao(listOf(todayOrder, yesterdayOrder)))
+        val filteredJob = backgroundScope.launch(testDispatcher) { viewModel.filteredOrders.collect {} }
+        val summaryJob = backgroundScope.launch(testDispatcher) { viewModel.summary.collect {} }
+
+        assertEquals(HistoryFilter.TODAY, viewModel.selectedFilter.value)
+        assertEquals(listOf("today-1"), viewModel.filteredOrders.value.map { it.id })
+        assertEquals(1, viewModel.summary.value.totalOrders)
+        assertEquals(55_500L, viewModel.summary.value.totalPaidRevenue)
+
+        viewModel.onFilterSelected(HistoryFilter.ALL)
+        assertEquals(listOf("today-1", "yesterday-1"), viewModel.filteredOrders.value.map { it.id })
+        assertEquals(2, viewModel.summary.value.totalOrders)
+
+        filteredJob.cancel()
+        summaryJob.cancel()
     }
 
     private class FakeHistoryOrderDao(
@@ -213,6 +273,9 @@ class HistoryViewModelTest {
         }
 
         override fun observeAllOrdersWithItems(): Flow<List<DiningOrderWithItems>> = flow
+
+        override suspend fun getOrdersForSync(limit: Int): List<DiningOrderWithItems> =
+            flow.value.sortedByDescending { it.order.createdAt }.take(limit)
 
         override suspend fun getNextOrderNumber(): Int = 1
         override suspend fun insertOrder(order: DiningOrderEntity) {}

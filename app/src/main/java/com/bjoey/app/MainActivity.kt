@@ -89,11 +89,6 @@ class MainActivity : ComponentActivity() {
                     if (currentSession == null) {
                         key(lockSessionCounter) {
                             PinLoginScreen(
-                                baseUrl = baseUrl,
-                                onSaveBaseUrl = { updatedUrl ->
-                                    serverConfigManager.setBaseUrl(updatedUrl)
-                                    baseUrl = serverConfigManager.getBaseUrl()
-                                },
                                 onValidatePin = { enteredPin ->
                                     database.verifyPinAndStartSession(enteredPin)
                                 },

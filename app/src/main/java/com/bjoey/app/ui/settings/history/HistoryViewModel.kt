@@ -28,49 +28,79 @@ class HistoryViewModel(
             initialValue = emptyList()
         )
 
-    val summary: StateFlow<HistorySummary> = orders
-        .map { list ->
-            val paidOrders = list.filter { it.status == OrderStatus.PAID }
-            HistorySummary(
-                totalOrders = list.size,
-                paidCount = paidOrders.size,
-                openCount = list.count { it.status == OrderStatus.OPEN },
-                cancelledCount = list.count { it.status == OrderStatus.CANCELLED },
-                totalPaidRevenue = paidOrders.sumOf { it.grandTotal }
-            )
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _selectedFilter = MutableStateFlow(HistoryFilter.TODAY)
+    val selectedFilter: StateFlow<HistoryFilter> = _selectedFilter.asStateFlow()
+
+    /**
+     * Summary follows the active date scope: "Hari Ini" only counts today's orders,
+     * every other filter counts all dates.
+     */
+    val summary: StateFlow<HistorySummary> = combine(orders, _selectedFilter) { list, filter ->
+        val scoped = if (filter == HistoryFilter.TODAY) {
+            list.filter { isToday(it.createdAt) }
+        } else {
+            list
         }
+        val paidOrders = scoped.filter { it.status == OrderStatus.PAID }
+        HistorySummary(
+            totalOrders = scoped.size,
+            paidCount = paidOrders.size,
+            openCount = scoped.count { it.status == OrderStatus.OPEN },
+            cancelledCount = scoped.count { it.status == OrderStatus.CANCELLED },
+            totalPaidRevenue = paidOrders.sumOf { it.grandTotal }
+        )
+    }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = HistorySummary()
         )
 
-    private val _searchQuery = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
-
-    private val _selectedStatusFilter = MutableStateFlow(HistoryStatusFilter.ALL)
-    val selectedStatusFilter: StateFlow<HistoryStatusFilter> = _selectedStatusFilter.asStateFlow()
+    /**
+     * Stable per-filter counts from the full order list, so each chip badge
+     * always matches what tapping that chip will show.
+     */
+    val filterCounts: StateFlow<HistoryFilterCounts> = orders
+        .map { list ->
+            HistoryFilterCounts(
+                today = list.count { isToday(it.createdAt) },
+                all = list.size,
+                paid = list.count { it.status == OrderStatus.PAID },
+                open = list.count { it.status == OrderStatus.OPEN },
+                cancelled = list.count { it.status == OrderStatus.CANCELLED }
+            )
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = HistoryFilterCounts()
+        )
 
     val filteredOrders: StateFlow<List<OrderHistoryEntry>> = combine(
         orders,
         _searchQuery,
-        _selectedStatusFilter
-    ) { allOrders, query, statusFilter ->
+        _selectedFilter
+    ) { allOrders, query, filter ->
         val trimmed = query.trim()
         allOrders.filter { entry ->
-            val matchesStatus = when (statusFilter) {
-                HistoryStatusFilter.ALL -> true
-                HistoryStatusFilter.PAID -> entry.status == OrderStatus.PAID
-                HistoryStatusFilter.OPEN -> entry.status == OrderStatus.OPEN
-                HistoryStatusFilter.CANCELLED -> entry.status == OrderStatus.CANCELLED
+            val matchesFilter = when (filter) {
+                HistoryFilter.TODAY -> isToday(entry.createdAt)
+                HistoryFilter.ALL -> true
+                HistoryFilter.PAID -> entry.status == OrderStatus.PAID
+                HistoryFilter.OPEN -> entry.status == OrderStatus.OPEN
+                HistoryFilter.CANCELLED -> entry.status == OrderStatus.CANCELLED
             }
             val matchesQuery = trimmed.isEmpty() ||
                 entry.displayOrderNumber.contains(trimmed, ignoreCase = true) ||
                 entry.tableName.contains(trimmed, ignoreCase = true) ||
+                entry.shiftLabel.contains(trimmed, ignoreCase = true) ||
                 (entry.paymentMethod?.contains(trimmed, ignoreCase = true) == true) ||
                 entry.items.any { it.itemTitle.contains(trimmed, ignoreCase = true) }
 
-            matchesStatus && matchesQuery
+            matchesFilter && matchesQuery
         }
     }.stateIn(
         scope = viewModelScope,
@@ -82,8 +112,8 @@ class HistoryViewModel(
         _searchQuery.value = query
     }
 
-    fun onStatusFilterSelected(filter: HistoryStatusFilter) {
-        _selectedStatusFilter.value = filter
+    fun onFilterSelected(filter: HistoryFilter) {
+        _selectedFilter.value = filter
     }
 
     fun getOrderById(id: String): OrderHistoryEntry? {

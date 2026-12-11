@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import com.bjoey.app.data.local.entity.DiningOrderWithItems
 import com.bjoey.app.data.local.entity.OrderStatus
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
@@ -33,12 +35,21 @@ object HistoryColors {
     val CancelledText = Color(0xFFDC2626)
 }
 
-enum class HistoryStatusFilter(val label: String) {
+enum class HistoryFilter(val label: String) {
+    TODAY("Hari Ini"),
     ALL("Semua"),
     PAID("Lunas"),
     OPEN("Open Bill"),
     CANCELLED("Dibatalkan")
 }
+
+data class HistoryFilterCounts(
+    val today: Int = 0,
+    val all: Int = 0,
+    val paid: Int = 0,
+    val open: Int = 0,
+    val cancelled: Int = 0
+)
 
 /**
  * Snapshot line item inside a recorded POS order.
@@ -63,6 +74,7 @@ data class OrderHistoryEntry(
     val tableId: String,
     val tableName: String,
     val guestCount: Int,
+    val shiftName: String,
     val status: String,
     val paymentMethod: String?,
     val subtotal: Long,
@@ -77,6 +89,7 @@ data class OrderHistoryEntry(
 ) {
     val totalItemQuantity: Int get() = items.sumOf { it.quantity }
     val displayOrderNumber: String get() = formatHistoryOrderNumber(orderNumber)
+    val shiftLabel: String get() = shiftName.ifBlank { "Shift Tidak Diketahui" }
 }
 
 data class HistorySummary(
@@ -94,6 +107,7 @@ fun DiningOrderWithItems.toHistoryEntry(): OrderHistoryEntry {
         tableId = order.tableId,
         tableName = order.tableName,
         guestCount = order.guestCount,
+        shiftName = order.shiftName,
         status = order.status,
         paymentMethod = order.paymentMethod,
         subtotal = order.subtotal,
@@ -124,6 +138,16 @@ fun formatHistoryOrderNumber(orderNumber: Int): String {
 fun formatHistoryTimestamp(epochMillis: Long): String {
     val formatter = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("in", "ID"))
     return formatter.format(Date(epochMillis))
+}
+
+/**
+ * True when [epochMillis] falls on the same local calendar day as [nowMillis].
+ */
+fun isToday(epochMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    val zone = ZoneId.systemDefault()
+    val date = Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
+    val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    return date == today
 }
 
 fun orderStatusLabel(status: String): String = when (status) {

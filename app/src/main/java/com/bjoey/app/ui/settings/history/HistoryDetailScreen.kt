@@ -133,6 +133,7 @@ fun HistoryDetailScreen(
 
                             DetailRow(label = "Nomor Order", value = entry.displayOrderNumber)
                             DetailRow(label = "Meja", value = "${entry.tableName} (${entry.guestCount} Orang)")
+                            DetailRow(label = "Shift", value = entry.shiftLabel)
                             DetailRow(label = "Waktu Pesan", value = formatHistoryTimestamp(entry.createdAt))
                             entry.closedAt?.let { closedAt ->
                                 val closedLabel = if (entry.status == OrderStatus.CANCELLED) {
@@ -242,7 +243,10 @@ fun HistoryDetailScreen(
                             HorizontalDivider(thickness = 1.dp, color = HistoryColors.BorderDefault)
 
                             DetailRow(label = "Subtotal", value = formatRupiah(entry.subtotal))
-                            DetailRow(label = "Tax (11% PPN)", value = formatRupiah(entry.taxAmount))
+                            // Legacy orders created before tax was disabled still show their tax line.
+                            if (entry.taxAmount > 0L) {
+                                DetailRow(label = "Tax (11% PPN)", value = formatRupiah(entry.taxAmount))
+                            }
 
                             HorizontalDivider(thickness = 1.dp, color = HistoryColors.BorderFocused)
 
