@@ -29,6 +29,7 @@ import com.bjoey.app.ui.HeartbeatMonitorScreen
 import com.bjoey.app.ui.PinLoginScreen
 import com.bjoey.app.ui.SyncLogItem
 import com.bjoey.app.ui.settings.SettingsScreen
+import com.bjoey.app.ui.settings.threedtable.ThreeDTableScreen
 import com.bjoey.app.ui.settings.history.HistoryNavigation
 import com.bjoey.app.ui.settings.menu.MenuNavigation
 import com.bjoey.app.ui.settings.table.TableNavigation
@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
                             var showSettingsScreen by remember { mutableStateOf(false) }
                             var showMenuScreen by remember { mutableStateOf(false) }
                             var showTableScreen by remember { mutableStateOf(false) }
+                            var showThreeDTableScreen by remember { mutableStateOf(false) }
                             var showHistoryScreen by remember { mutableStateOf(false) }
                             var isOnline by remember { mutableStateOf<Boolean?>(null) }
                             var lastSyncTime by remember { mutableStateOf("-") }
@@ -176,6 +178,11 @@ class MainActivity : ComponentActivity() {
                                         onBackClick = { showTableScreen = false }
                                     )
                                 }
+                                showThreeDTableScreen -> {
+                                    ThreeDTableScreen(
+                                        onBackClick = { showThreeDTableScreen = false }
+                                    )
+                                }
                                 showHistoryScreen -> {
                                     HistoryNavigation(
                                         orderDao = database.orderDao(),
@@ -187,7 +194,8 @@ class MainActivity : ComponentActivity() {
                                         onBackClick = { showSettingsScreen = false },
                                         onMenuClick = { showMenuScreen = true },
                                         onHistoryClick = { showHistoryScreen = true },
-                                        onTableClick = { showTableScreen = true }
+                                        onTableClick = { showTableScreen = true },
+                                        onThreeDTableClick = { showThreeDTableScreen = true }
                                     )
                                 }
                                 showMonitorScreen -> {

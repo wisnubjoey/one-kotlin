@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.TableRestaurant
+import androidx.compose.material.icons.outlined._3dRotation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -43,7 +44,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onMenuClick: () -> Unit = {},
     onHistoryClick: () -> Unit = {},
-    onTableClick: () -> Unit = {}
+    onTableClick: () -> Unit = {},
+    onThreeDTableClick: () -> Unit = {}
 ) {
     BackHandler(onBack = onBackClick)
 
@@ -122,7 +124,13 @@ fun SettingsScreen(
                     onClick = onTableClick,
                     modifier = Modifier.weight(1f)
                 )
-                BlankSettingsCard(modifier = Modifier.weight(1f))
+                SettingsCardButton(
+                    title = "3D Table",
+                    subtitle = "Hello World",
+                    icon = Icons.Outlined._3dRotation,
+                    onClick = onThreeDTableClick,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -182,19 +190,4 @@ private fun SettingsCardButton(
             )
         }
     }
-}
-
-@Composable
-private fun BlankSettingsCard(
-    modifier: Modifier = Modifier
-) {
-    val cardShape = RoundedCornerShape(14.dp)
-
-    Box(
-        modifier = modifier
-            .height(160.dp)
-            .clip(cardShape)
-            .background(Color(0xFFF1F5F9))
-            .border(1.dp, Color(0xFFE2E8F0), cardShape)
-    )
 }
