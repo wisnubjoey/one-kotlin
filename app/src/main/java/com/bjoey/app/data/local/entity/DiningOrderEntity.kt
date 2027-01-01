@@ -42,7 +42,10 @@ data class DiningOrderEntity(
     val changeAmount: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-    val closedAt: Long? = null
+    val closedAt: Long? = null,
+    val floorDesignId: Int? = null,
+    val floorTableId: Int? = null,
+    val tableLabelSnapshot: String? = null
 )
 
 @Entity(

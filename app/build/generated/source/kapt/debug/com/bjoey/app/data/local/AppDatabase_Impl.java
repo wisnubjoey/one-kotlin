@@ -46,7 +46,7 @@ public final class AppDatabase_Impl extends AppDatabase {
   @Override
   @NonNull
   protected SupportSQLiteOpenHelper createOpenHelper(@NonNull final DatabaseConfiguration config) {
-    final SupportSQLiteOpenHelper.Callback _openCallback = new RoomOpenHelper(config, new RoomOpenHelper.Delegate(6) {
+    final SupportSQLiteOpenHelper.Callback _openCallback = new RoomOpenHelper(config, new RoomOpenHelper.Delegate(7) {
       @Override
       public void createAllTables(@NonNull final SupportSQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `shifts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `pin` TEXT NOT NULL, `isActive` INTEGER NOT NULL)");
@@ -55,13 +55,13 @@ public final class AppDatabase_Impl extends AppDatabase {
         db.execSQL("CREATE TABLE IF NOT EXISTS `menu_items` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `price` INTEGER NOT NULL, `categoryId` TEXT NOT NULL, `imageUri` TEXT, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`categoryId`) REFERENCES `menu_categories`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_menu_items_categoryId` ON `menu_items` (`categoryId`)");
         db.execSQL("CREATE TABLE IF NOT EXISTS `dining_tables` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))");
-        db.execSQL("CREATE TABLE IF NOT EXISTS `dining_orders` (`id` TEXT NOT NULL, `orderNumber` INTEGER NOT NULL, `tableId` TEXT NOT NULL, `tableName` TEXT NOT NULL, `guestCount` INTEGER NOT NULL, `shiftSessionId` TEXT NOT NULL, `shiftName` TEXT NOT NULL, `status` TEXT NOT NULL, `paymentMethod` TEXT, `subtotal` INTEGER NOT NULL, `taxAmount` INTEGER NOT NULL, `grandTotal` INTEGER NOT NULL, `cashReceived` INTEGER, `changeAmount` INTEGER, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `closedAt` INTEGER, PRIMARY KEY(`id`))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS `dining_orders` (`id` TEXT NOT NULL, `orderNumber` INTEGER NOT NULL, `tableId` TEXT NOT NULL, `tableName` TEXT NOT NULL, `guestCount` INTEGER NOT NULL, `shiftSessionId` TEXT NOT NULL, `shiftName` TEXT NOT NULL, `status` TEXT NOT NULL, `paymentMethod` TEXT, `subtotal` INTEGER NOT NULL, `taxAmount` INTEGER NOT NULL, `grandTotal` INTEGER NOT NULL, `cashReceived` INTEGER, `changeAmount` INTEGER, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `closedAt` INTEGER, `floorDesignId` INTEGER, `floorTableId` INTEGER, `tableLabelSnapshot` TEXT, PRIMARY KEY(`id`))");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_dining_orders_tableId` ON `dining_orders` (`tableId`)");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_dining_orders_status` ON `dining_orders` (`status`)");
         db.execSQL("CREATE TABLE IF NOT EXISTS `dining_order_items` (`id` TEXT NOT NULL, `orderId` TEXT NOT NULL, `menuItemId` TEXT NOT NULL, `itemTitle` TEXT NOT NULL, `unitPrice` INTEGER NOT NULL, `quantity` INTEGER NOT NULL, `categoryName` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`orderId`) REFERENCES `dining_orders`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_dining_order_items_orderId` ON `dining_order_items` (`orderId`)");
         db.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)");
-        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2d53c76bbca5f6815a01978e457337cc')");
+        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2cd1918924ff276d0e829908424a5917')");
       }
 
       @Override
@@ -190,7 +190,7 @@ public final class AppDatabase_Impl extends AppDatabase {
                   + " Expected:\n" + _infoDiningTables + "\n"
                   + " Found:\n" + _existingDiningTables);
         }
-        final HashMap<String, TableInfo.Column> _columnsDiningOrders = new HashMap<String, TableInfo.Column>(17);
+        final HashMap<String, TableInfo.Column> _columnsDiningOrders = new HashMap<String, TableInfo.Column>(20);
         _columnsDiningOrders.put("id", new TableInfo.Column("id", "TEXT", true, 1, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsDiningOrders.put("orderNumber", new TableInfo.Column("orderNumber", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsDiningOrders.put("tableId", new TableInfo.Column("tableId", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
@@ -208,6 +208,9 @@ public final class AppDatabase_Impl extends AppDatabase {
         _columnsDiningOrders.put("createdAt", new TableInfo.Column("createdAt", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsDiningOrders.put("updatedAt", new TableInfo.Column("updatedAt", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsDiningOrders.put("closedAt", new TableInfo.Column("closedAt", "INTEGER", false, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsDiningOrders.put("floorDesignId", new TableInfo.Column("floorDesignId", "INTEGER", false, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsDiningOrders.put("floorTableId", new TableInfo.Column("floorTableId", "INTEGER", false, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsDiningOrders.put("tableLabelSnapshot", new TableInfo.Column("tableLabelSnapshot", "TEXT", false, 0, null, TableInfo.CREATED_FROM_ENTITY));
         final HashSet<TableInfo.ForeignKey> _foreignKeysDiningOrders = new HashSet<TableInfo.ForeignKey>(0);
         final HashSet<TableInfo.Index> _indicesDiningOrders = new HashSet<TableInfo.Index>(2);
         _indicesDiningOrders.add(new TableInfo.Index("index_dining_orders_tableId", false, Arrays.asList("tableId"), Arrays.asList("ASC")));
@@ -240,7 +243,7 @@ public final class AppDatabase_Impl extends AppDatabase {
         }
         return new RoomOpenHelper.ValidationResult(true, null);
       }
-    }, "2d53c76bbca5f6815a01978e457337cc", "425e79d1439097be8a518077d8fb8eac");
+    }, "2cd1918924ff276d0e829908424a5917", "495e995d8b832cc64db025dc2e0ef7cf");
     final SupportSQLiteOpenHelper.Configuration _sqliteConfig = SupportSQLiteOpenHelper.Configuration.builder(config.context).name(config.name).callback(_openCallback).build();
     final SupportSQLiteOpenHelper _helper = config.sqliteOpenHelperFactory.create(_sqliteConfig);
     return _helper;

@@ -133,6 +133,9 @@ fun HistoryDetailScreen(
 
                             DetailRow(label = "Nomor Order", value = entry.displayOrderNumber)
                             DetailRow(label = "Meja", value = "${entry.tableName} (${entry.guestCount} Orang)")
+                            if (!entry.tableLabelSnapshot.isNullOrBlank()) {
+                                DetailRow(label = "Posisi 3D", value = entry.tableLabelSnapshot)
+                            }
                             DetailRow(label = "Shift", value = entry.shiftLabel)
                             DetailRow(label = "Waktu Pesan", value = formatHistoryTimestamp(entry.createdAt))
                             entry.closedAt?.let { closedAt ->

@@ -1,5 +1,6 @@
 package com.bjoey.app.ui.dashboard
 
+import com.bjoey.app.data.CachedFloorTable3D
 import com.bjoey.app.data.local.DatabaseSeeds
 import com.bjoey.app.data.local.dao.MenuDao
 import com.bjoey.app.data.local.dao.OrderDao
@@ -46,7 +47,9 @@ class DashboardViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun createViewModel(): Triple<DashboardViewModel, FakeOrderDao, FakeMenuDao> {
+    private fun createViewModel(
+        onOrderSyncNeeded: () -> Unit = {}
+    ): Triple<DashboardViewModel, FakeOrderDao, FakeMenuDao> {
         val tableDao = FakeTableDao(DatabaseSeeds.defaultTables())
         val menuDao = FakeMenuDao(
             initialCategories = DatabaseSeeds.defaultMenuCategories(),
@@ -57,9 +60,107 @@ class DashboardViewModelTest {
             tableDao = tableDao,
             menuDao = menuDao,
             orderDao = orderDao,
-            ioDispatcher = testDispatcher
+            ioDispatcher = testDispatcher,
+            onOrderSyncNeeded = onOrderSyncNeeded
         )
         return Triple(viewModel, orderDao, menuDao)
+    }
+
+    private fun sampleFloorTable(
+        id: Int,
+        tableNumber: Int,
+        code: String,
+        label: String
+    ) = CachedFloorTable3D(
+        id = id,
+        tableNumber = tableNumber,
+        code = code,
+        label = label,
+        zone = "Main Dining",
+        shape = "square",
+        seats = 4,
+        snapshotLabel = "Floor Design 3, Table $tableNumber"
+    )
+
+    @Test
+    fun floorSeatAssignment_preventsConflicts_preservesOnUpdateAndCheckout_andReleasesWhenPaid() = runTest {
+        var syncCount = 0
+        val (vm, orderDao, _) = createViewModel(onOrderSyncNeeded = { syncCount++ })
+        val jobs = listOf(
+            backgroundScope.launch(testDispatcher) { vm.tableSlots.collect {} },
+            backgroundScope.launch(testDispatcher) { vm.occupiedFloorTableByTableId.collect {} },
+            backgroundScope.launch(testDispatcher) { vm.menuItems.collect {} }
+        )
+
+        val floorTable21 = sampleFloorTable(id = 21, tableNumber = 1, code = "M-01", label = "Meja 01")
+        val floorTable22 = sampleFloorTable(id = 22, tableNumber = 2, code = "M-02", label = "Meja 02")
+        val latte = vm.menuItems.value.first { it.id == "menu-02" }
+
+        // Open Bill #1 on cashier table-01
+        vm.onTableClicked(vm.tableSlots.value.first { it.id == "table-01" })
+        vm.confirmGuestCountAndEnterMenu(2)
+        vm.addMenuItemToCart(latte)
+        vm.submitOrder("s1", "Shift Pagi")
+        assertEquals(1, syncCount)
+
+        // Open existing Bill #1 and assign 3D seat 21
+        vm.onTableClicked(vm.tableSlots.value.first { it.id == "table-01" })
+        vm.assignFloorSeat(designId = 3, table = floorTable21)
+        assertEquals(2, syncCount)
+        assertEquals(21, vm.occupiedFloorTableByTableId.value.keys.first())
+        val stageAfterAssign = vm.stage.value as DashboardStage.MenuOrder
+        assertEquals(3, stageAfterAssign.floorDesignId)
+        assertEquals(21, stageAfterAssign.floorTableId)
+        assertEquals("Floor Design 3, Table 1", stageAfterAssign.tableLabelSnapshot)
+
+        // Update item on Open Bill #1 -> 3D seat must be preserved
+        vm.addMenuItemToCart(latte)
+        vm.submitOrder("s1", "Shift Pagi")
+        assertEquals(3, syncCount)
+        val savedOrder1 = orderDao.allOrders().first { it.order.tableId == "table-01" }.order
+        assertEquals(3, savedOrder1.floorDesignId)
+        assertEquals(21, savedOrder1.floorTableId)
+        assertEquals("Floor Design 3, Table 1", savedOrder1.tableLabelSnapshot)
+
+        // Open Bill #2 on cashier table-02 and try to assign already-occupied 3D seat 21 -> blocked
+        vm.onTableClicked(vm.tableSlots.value.first { it.id == "table-02" })
+        vm.confirmGuestCountAndEnterMenu(2)
+        vm.addMenuItemToCart(latte)
+        vm.submitOrder("s1", "Shift Pagi")
+        assertEquals(4, syncCount)
+
+        vm.onTableClicked(vm.tableSlots.value.first { it.id == "table-02" })
+        vm.assignFloorSeat(designId = 3, table = floorTable21)
+        val blockedStage2 = vm.stage.value as DashboardStage.MenuOrder
+        assertNull(blockedStage2.floorTableId)
+
+        // Assign free 3D seat 22 to Bill #2 -> allowed
+        vm.assignFloorSeat(designId = 3, table = floorTable22)
+        assertEquals(22, (vm.stage.value as DashboardStage.MenuOrder).floorTableId)
+        vm.confirmDiscardAndBackToTables()
+
+        // Checkout Bill #1 -> keeps snapshot on PAID order, frees 3D seat 21
+        vm.onTableClicked(vm.tableSlots.value.first { it.id == "table-01" })
+        val total1 = calculateOrderTotals(vm.draftCart.value.values).grandTotal
+        vm.confirmPayment("s1", "Shift Pagi", "Cash", total1)
+        vm.dismissReceiptAndReturnToTables()
+
+        val paidOrder1 = orderDao.allOrders().first { it.order.id == savedOrder1.id }.order
+        assertEquals(OrderStatus.PAID, paidOrder1.status)
+        assertEquals(3, paidOrder1.floorDesignId)
+        assertEquals(21, paidOrder1.floorTableId)
+        assertEquals("Floor Design 3, Table 1", paidOrder1.tableLabelSnapshot)
+        assertFalse(vm.occupiedFloorTableByTableId.value.containsKey(21))
+
+        // Clear seat on Bill #2 -> becomes null and triggers sync
+        val syncBeforeClear = syncCount
+        vm.onTableClicked(vm.tableSlots.value.first { it.id == "table-02" })
+        vm.clearFloorSeat()
+        assertEquals(syncBeforeClear + 1, syncCount)
+        assertNull((vm.stage.value as DashboardStage.MenuOrder).floorTableId)
+        assertFalse(vm.occupiedFloorTableByTableId.value.containsKey(22))
+
+        jobs.forEach { it.cancel() }
     }
 
     @Test
@@ -452,6 +553,29 @@ class DashboardViewModelTest {
                             taxAmount = 0L,
                             updatedAt = closedAt,
                             closedAt = closedAt
+                        )
+                    )
+                } else {
+                    entry
+                }
+            }
+        }
+
+        override suspend fun updateOrderFloorSeat(
+            orderId: String,
+            floorDesignId: Int?,
+            floorTableId: Int?,
+            tableLabelSnapshot: String?,
+            updatedAt: Long
+        ) {
+            orders.value = orders.value.map { entry ->
+                if (entry.order.id == orderId && entry.order.status == OrderStatus.OPEN) {
+                    entry.copy(
+                        order = entry.order.copy(
+                            floorDesignId = floorDesignId,
+                            floorTableId = floorTableId,
+                            tableLabelSnapshot = tableLabelSnapshot,
+                            updatedAt = updatedAt
                         )
                     )
                 } else {
