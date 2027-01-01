@@ -429,6 +429,21 @@ private fun HistoryOrderCard(
                         fontWeight = FontWeight.Bold,
                         color = HistoryColors.TextPrimary
                     )
+                    if (!entry.tableLabelSnapshot.isNullOrBlank()) {
+                        Text(
+                            text = "•",
+                            color = HistoryColors.TextSecondary,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = entry.tableLabelSnapshot,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = HistoryColors.PrimaryAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 OrderStatusBadge(status = entry.status)

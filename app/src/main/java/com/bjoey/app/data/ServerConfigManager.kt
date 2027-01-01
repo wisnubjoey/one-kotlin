@@ -25,6 +25,9 @@ class ServerConfigManager(context: Context) {
         /** Endpoint path appended to the configured domain for shift heartbeats. */
         const val SYNC_SHIFT_PATH = "/api/pos/sync-shift"
 
+        /** Endpoint path appended to the configured domain for active 3D floor plan sync. */
+        const val ACTIVE_FLOOR_PLAN_PATH = "/api/pos/floor-plan/active"
+
         /**
          * Normalizes user input into a bare domain: trims whitespace, adds a scheme when missing,
          * removes trailing slashes, and strips any pasted API path so it never duplicates.
@@ -40,13 +43,18 @@ class ServerConfigManager(context: Context) {
                 result = "https://$result"
             }
 
-            while (result.endsWith(SYNC_SHIFT_PATH, ignoreCase = true) ||
+            while (
+                result.endsWith(SYNC_SHIFT_PATH, ignoreCase = true) ||
+                result.endsWith(ACTIVE_FLOOR_PLAN_PATH, ignoreCase = true) ||
                 result.endsWith("/api", ignoreCase = true)
             ) {
-                result = if (result.endsWith(SYNC_SHIFT_PATH, ignoreCase = true)) {
-                    result.substring(0, result.length - SYNC_SHIFT_PATH.length).trimEnd('/')
-                } else {
-                    result.substring(0, result.length - "/api".length).trimEnd('/')
+                result = when {
+                    result.endsWith(SYNC_SHIFT_PATH, ignoreCase = true) ->
+                        result.substring(0, result.length - SYNC_SHIFT_PATH.length).trimEnd('/')
+                    result.endsWith(ACTIVE_FLOOR_PLAN_PATH, ignoreCase = true) ->
+                        result.substring(0, result.length - ACTIVE_FLOOR_PLAN_PATH.length).trimEnd('/')
+                    else ->
+                        result.substring(0, result.length - "/api".length).trimEnd('/')
                 }
             }
             return result

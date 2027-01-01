@@ -99,4 +99,22 @@ interface OrderDao {
         """
     )
     suspend fun markOrderCancelled(orderId: String, closedAt: Long)
+
+    @Query(
+        """
+        UPDATE dining_orders
+        SET floorDesignId = :floorDesignId,
+            floorTableId = :floorTableId,
+            tableLabelSnapshot = :tableLabelSnapshot,
+            updatedAt = :updatedAt
+        WHERE id = :orderId AND status = '${OrderStatus.OPEN}'
+        """
+    )
+    suspend fun updateOrderFloorSeat(
+        orderId: String,
+        floorDesignId: Int?,
+        floorTableId: Int?,
+        tableLabelSnapshot: String?,
+        updatedAt: Long
+    )
 }

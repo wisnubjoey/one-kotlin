@@ -295,5 +295,13 @@ class HistoryViewModelTest {
 
         override suspend fun markOrderVerified(orderId: String, closedAt: Long) {}
         override suspend fun markOrderCancelled(orderId: String, closedAt: Long) {}
+        override suspend fun updateOrderFloorSeat(
+            orderId: String,
+            floorDesignId: Int?,
+            floorTableId: Int?,
+            tableLabelSnapshot: String?,
+            updatedAt: Long
+        ) {
+        }
     }
 }

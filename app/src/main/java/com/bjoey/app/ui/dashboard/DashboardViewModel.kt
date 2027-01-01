@@ -3,6 +3,7 @@ package com.bjoey.app.ui.dashboard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.bjoey.app.data.CachedFloorTable3D
 import com.bjoey.app.data.local.dao.MenuDao
 import com.bjoey.app.data.local.dao.OrderDao
 import com.bjoey.app.data.local.dao.TableDao
@@ -84,7 +85,11 @@ sealed interface DashboardStage {
         val existingShiftSessionId: String? = null,
         val existingShiftName: String? = null,
         val isTakeAway: Boolean = false,
-        val customerName: String = ""
+        val customerName: String = "",
+        val floorDesignId: Int? = null,
+        val floorTableId: Int? = null,
+        val tableLabelSnapshot: String? = null,
+        val originalFloorTableId: Int? = null
     ) : DashboardStage {
         val isExistingOrder: Boolean get() = existingOrderId != null
     }
@@ -116,8 +121,22 @@ class DashboardViewModel(
     private val tableDao: TableDao,
     private val menuDao: MenuDao,
     private val orderDao: OrderDao,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onOrderSyncNeeded: () -> Unit = {}
 ) : ViewModel() {
+
+    val occupiedFloorTableByTableId: StateFlow<Map<Int, DiningOrderWithItems>> =
+        orderDao.observeOpenOrdersWithItems()
+            .map { openOrders ->
+                openOrders
+                    .filter { it.order.status == OrderStatus.OPEN && it.order.floorTableId != null }
+                    .associateBy { it.order.floorTableId!! }
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = emptyMap()
+            )
 
     val tableSlots: StateFlow<List<TableSlotUi>> = combine(
         tableDao.observeTables(),
@@ -240,6 +259,9 @@ class DashboardViewModel(
 
     private val _showEditGuestCountDialog = MutableStateFlow(false)
     val showEditGuestCountDialog: StateFlow<Boolean> = _showEditGuestCountDialog.asStateFlow()
+
+    private val _showFloorSeatPickerDialog = MutableStateFlow(false)
+    val showFloorSeatPickerDialog: StateFlow<Boolean> = _showFloorSeatPickerDialog.asStateFlow()
 
     private val _draftCart = MutableStateFlow<Map<String, DraftCartItem>>(emptyMap())
     val draftCart: StateFlow<Map<String, DraftCartItem>> = _draftCart.asStateFlow()
@@ -369,8 +391,100 @@ class DashboardViewModel(
             originalGuestCount = activeOrder.order.guestCount,
             originalCreatedAt = activeOrder.order.createdAt,
             existingShiftSessionId = activeOrder.order.shiftSessionId,
-            existingShiftName = activeOrder.order.shiftName
+            existingShiftName = activeOrder.order.shiftName,
+            floorDesignId = activeOrder.order.floorDesignId,
+            floorTableId = activeOrder.order.floorTableId,
+            tableLabelSnapshot = activeOrder.order.tableLabelSnapshot,
+            originalFloorTableId = activeOrder.order.floorTableId
         )
+    }
+
+    fun openFloorSeatPickerDialog() {
+        val current = _stage.value as? DashboardStage.MenuOrder ?: return
+        if (!current.isTakeAway) {
+            _showFloorSeatPickerDialog.value = true
+        }
+    }
+
+    fun dismissFloorSeatPickerDialog() {
+        _showFloorSeatPickerDialog.value = false
+    }
+
+    fun assignFloorSeat(designId: Int, table: CachedFloorTable3D) {
+        val current = _stage.value as? DashboardStage.MenuOrder ?: return
+        if (current.isTakeAway || _isProcessingOrder.value) return
+
+        val conflictingOrder = occupiedFloorTableByTableId.value[table.id]
+        if (conflictingOrder != null && conflictingOrder.order.id != current.existingOrderId) {
+            return
+        }
+
+        val updatedStage = current.copy(
+            floorDesignId = designId,
+            floorTableId = table.id,
+            tableLabelSnapshot = table.snapshotLabel
+        )
+        val existingOrderId = current.existingOrderId
+        if (existingOrderId != null) {
+            _isProcessingOrder.value = true
+            viewModelScope.launch {
+                try {
+                    withContext(ioDispatcher) {
+                        orderDao.updateOrderFloorSeat(
+                            orderId = existingOrderId,
+                            floorDesignId = designId,
+                            floorTableId = table.id,
+                            tableLabelSnapshot = table.snapshotLabel,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    }
+                    _stage.value = updatedStage.copy(originalFloorTableId = table.id)
+                    _showFloorSeatPickerDialog.value = false
+                    onOrderSyncNeeded()
+                } finally {
+                    _isProcessingOrder.value = false
+                }
+            }
+        } else {
+            _stage.value = updatedStage
+            _showFloorSeatPickerDialog.value = false
+        }
+    }
+
+    fun clearFloorSeat() {
+        val current = _stage.value as? DashboardStage.MenuOrder ?: return
+        if (current.isTakeAway || _isProcessingOrder.value) return
+
+        val updatedStage = current.copy(
+            floorDesignId = null,
+            floorTableId = null,
+            tableLabelSnapshot = null
+        )
+        val existingOrderId = current.existingOrderId
+        if (existingOrderId != null) {
+            _isProcessingOrder.value = true
+            viewModelScope.launch {
+                try {
+                    withContext(ioDispatcher) {
+                        orderDao.updateOrderFloorSeat(
+                            orderId = existingOrderId,
+                            floorDesignId = null,
+                            floorTableId = null,
+                            tableLabelSnapshot = null,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    }
+                    _stage.value = updatedStage.copy(originalFloorTableId = null)
+                    _showFloorSeatPickerDialog.value = false
+                    onOrderSyncNeeded()
+                } finally {
+                    _isProcessingOrder.value = false
+                }
+            }
+        } else {
+            _stage.value = updatedStage
+            _showFloorSeatPickerDialog.value = false
+        }
     }
 
     fun openEditGuestCountDialog() {
@@ -426,9 +540,11 @@ class DashboardViewModel(
         val currentStage = _stage.value as? DashboardStage.MenuOrder ?: return false
         val currentSnapshot = _draftCart.value.mapValues { it.value.quantity }
         return if (currentStage.isExistingOrder) {
-            currentSnapshot != originalItemsSnapshot || currentStage.guestCount != currentStage.originalGuestCount
+            currentSnapshot != originalItemsSnapshot ||
+                currentStage.guestCount != currentStage.originalGuestCount ||
+                currentStage.floorTableId != currentStage.originalFloorTableId
         } else {
-            currentSnapshot.isNotEmpty()
+            currentSnapshot.isNotEmpty() || currentStage.floorTableId != null
         }
     }
 
@@ -484,7 +600,10 @@ class DashboardViewModel(
                         changeAmount = null,
                         createdAt = currentStage.originalCreatedAt ?: now,
                         updatedAt = now,
-                        closedAt = null
+                        closedAt = null,
+                        floorDesignId = if (currentStage.isTakeAway) null else currentStage.floorDesignId,
+                        floorTableId = if (currentStage.isTakeAway) null else currentStage.floorTableId,
+                        tableLabelSnapshot = if (currentStage.isTakeAway) null else currentStage.tableLabelSnapshot
                     )
 
                     val itemEntities = cartItems.map { item ->
@@ -502,6 +621,7 @@ class DashboardViewModel(
                     orderDao.saveOrderWithItems(orderEntity, itemEntities)
                 }
                 resetToTableGrid()
+                onOrderSyncNeeded()
             } finally {
                 _isProcessingOrder.value = false
             }
@@ -580,7 +700,10 @@ class DashboardViewModel(
                         changeAmount = changeAmount,
                         createdAt = currentStage.originalCreatedAt ?: now,
                         updatedAt = now,
-                        closedAt = if (currentStage.isTakeAway) null else now
+                        closedAt = if (currentStage.isTakeAway) null else now,
+                        floorDesignId = if (currentStage.isTakeAway) null else currentStage.floorDesignId,
+                        floorTableId = if (currentStage.isTakeAway) null else currentStage.floorTableId,
+                        tableLabelSnapshot = if (currentStage.isTakeAway) null else currentStage.tableLabelSnapshot
                     )
 
                     val itemEntities = cartItems.map { item ->
@@ -599,6 +722,7 @@ class DashboardViewModel(
                     orderNumber
                 }
 
+                onOrderSyncNeeded()
                 _showPaymentDialog.value = false
                 _completedReceipt.value = CompletedReceiptUi(
                     orderNumber = resolvedOrderNumber,
@@ -643,6 +767,7 @@ class DashboardViewModel(
                 if (_selectedVerificationOrder.value?.order?.id == orderId) {
                     _selectedVerificationOrder.value = null
                 }
+                onOrderSyncNeeded()
             } finally {
                 _isProcessingOrder.value = false
             }
@@ -673,6 +798,7 @@ class DashboardViewModel(
                 }
                 _showCancelOrderDialog.value = false
                 resetToTableGrid()
+                onOrderSyncNeeded()
             } finally {
                 _isProcessingOrder.value = false
             }
@@ -686,6 +812,7 @@ class DashboardViewModel(
         _selectedCategoryId.value = null
         _selectedPaymentMethod.value = "Cash"
         _showEditGuestCountDialog.value = false
+        _showFloorSeatPickerDialog.value = false
         _showPaymentDialog.value = false
         _showCancelOrderDialog.value = false
         _showDiscardDraftDialog.value = false
@@ -695,7 +822,8 @@ class DashboardViewModel(
     class Factory(
         private val tableDao: TableDao,
         private val menuDao: MenuDao,
-        private val orderDao: OrderDao
+        private val orderDao: OrderDao,
+        private val onOrderSyncNeeded: () -> Unit = {}
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -703,7 +831,8 @@ class DashboardViewModel(
                 return DashboardViewModel(
                     tableDao = tableDao,
                     menuDao = menuDao,
-                    orderDao = orderDao
+                    orderDao = orderDao,
+                    onOrderSyncNeeded = onOrderSyncNeeded
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

@@ -126,7 +126,7 @@ fun SettingsScreen(
                 )
                 SettingsCardButton(
                     title = "3D Table",
-                    subtitle = "Hello World",
+                    subtitle = "Lihat & sync denah 3D",
                     icon = Icons.Outlined._3dRotation,
                     onClick = onThreeDTableClick,
                     modifier = Modifier.weight(1f)

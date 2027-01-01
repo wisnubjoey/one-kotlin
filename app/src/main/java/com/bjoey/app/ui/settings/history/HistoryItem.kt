@@ -85,7 +85,10 @@ data class OrderHistoryEntry(
     val createdAt: Long,
     val updatedAt: Long,
     val closedAt: Long?,
-    val items: List<OrderHistoryItem>
+    val items: List<OrderHistoryItem>,
+    val floorDesignId: Int? = null,
+    val floorTableId: Int? = null,
+    val tableLabelSnapshot: String? = null
 ) {
     val totalItemQuantity: Int get() = items.sumOf { it.quantity }
     val displayOrderNumber: String get() = formatHistoryOrderNumber(orderNumber)
@@ -118,6 +121,9 @@ fun DiningOrderWithItems.toHistoryEntry(): OrderHistoryEntry {
         createdAt = order.createdAt,
         updatedAt = order.updatedAt,
         closedAt = order.closedAt,
+        floorDesignId = order.floorDesignId,
+        floorTableId = order.floorTableId,
+        tableLabelSnapshot = order.tableLabelSnapshot,
         items = items.map { item ->
             OrderHistoryItem(
                 id = item.id,

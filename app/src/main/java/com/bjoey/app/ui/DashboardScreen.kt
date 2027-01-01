@@ -1,5 +1,14 @@
 package com.bjoey.app.ui
 
+import android.annotation.SuppressLint
+import android.os.Build
+import android.util.Log
+import android.view.View
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -46,9 +55,11 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.TableRestaurant
+import androidx.compose.material.icons.outlined._3dRotation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +69,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +84,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,15 +92,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.bjoey.app.data.CachedFloorTable3D
+import com.bjoey.app.data.FloorPlan3DCacheManager
 import com.bjoey.app.data.local.dao.MenuDao
 import com.bjoey.app.data.local.dao.OrderDao
 import com.bjoey.app.data.local.dao.TableDao
 import com.bjoey.app.data.local.entity.DiningOrderWithItems
 import com.bjoey.app.data.local.entity.StartedShiftSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import com.bjoey.app.ui.dashboard.CompletedReceiptUi
 import com.bjoey.app.ui.dashboard.DashboardStage
 import com.bjoey.app.ui.dashboard.DashboardViewModel
@@ -133,12 +154,15 @@ fun DashboardScreen(
     onLockClick: () -> Unit,
     onOpenSettingsClick: () -> Unit = {},
     onOpenMenuClick: () -> Unit = {},
+    floorPlanCacheManager: FloorPlan3DCacheManager? = null,
+    onOrderSyncNeeded: () -> Unit = {},
     dashboardViewModel: DashboardViewModel = viewModel(
         key = "dashboard_${session.session.id}",
         factory = DashboardViewModel.Factory(
             tableDao = tableDao,
             menuDao = menuDao,
-            orderDao = orderDao
+            orderDao = orderDao,
+            onOrderSyncNeeded = onOrderSyncNeeded
         )
     )
 ) {
@@ -156,6 +180,8 @@ fun DashboardScreen(
 
     val pendingGuestCountTable by dashboardViewModel.pendingGuestCountTable.collectAsStateWithLifecycle()
     val showEditGuestCountDialog by dashboardViewModel.showEditGuestCountDialog.collectAsStateWithLifecycle()
+    val showFloorSeatPickerDialog by dashboardViewModel.showFloorSeatPickerDialog.collectAsStateWithLifecycle()
+    val occupiedFloorTableByTableId by dashboardViewModel.occupiedFloorTableByTableId.collectAsStateWithLifecycle()
     val draftCart by dashboardViewModel.draftCart.collectAsStateWithLifecycle()
     val showPaymentDialog by dashboardViewModel.showPaymentDialog.collectAsStateWithLifecycle()
     val showCancelOrderDialog by dashboardViewModel.showCancelOrderDialog.collectAsStateWithLifecycle()
@@ -193,6 +219,23 @@ fun DashboardScreen(
             confirmLabel = "Simpan Jumlah Tamu",
             onDismiss = dashboardViewModel::dismissEditGuestCountDialog,
             onConfirm = dashboardViewModel::updateActiveGuestCount
+        )
+    }
+
+    if (showFloorSeatPickerDialog && currentMenuStage != null && !currentMenuStage.isTakeAway) {
+        FloorSeatPickerDialog(
+            cashierTableName = currentMenuStage.tableName,
+            orderNumberLabel = currentMenuStage.existingOrderNumber?.let(::formatOrderNumber) ?: "ORDER BARU",
+            currentOrderId = currentMenuStage.existingOrderId,
+            currentFloorTableId = currentMenuStage.floorTableId,
+            occupiedFloorTableByTableId = occupiedFloorTableByTableId,
+            floorPlanCacheManager = floorPlanCacheManager,
+            isProcessing = isProcessingOrder,
+            onDismiss = dashboardViewModel::dismissFloorSeatPickerDialog,
+            onAssignSeat = { designId, table ->
+                dashboardViewModel.assignFloorSeat(designId, table)
+            },
+            onClearSeat = dashboardViewModel::clearFloorSeat
         )
     }
 
@@ -405,6 +448,7 @@ fun DashboardScreen(
                 selectedPaymentMethod = selectedPaymentMethod,
                 isProcessing = isProcessingOrder,
                 onEditGuestCountClick = dashboardViewModel::openEditGuestCountDialog,
+                onPickFloorSeatClick = dashboardViewModel::openFloorSeatPickerDialog,
                 onCustomerNameChange = dashboardViewModel::onTakeAwayCustomerNameChange,
                 onPaymentMethodSelected = dashboardViewModel::onPaymentMethodSelected,
                 onClearCartClick = dashboardViewModel::clearDraftCart,
@@ -1715,6 +1759,7 @@ private fun ActiveOrderRightPanel(
     selectedPaymentMethod: String,
     isProcessing: Boolean,
     onEditGuestCountClick: () -> Unit,
+    onPickFloorSeatClick: () -> Unit,
     onCustomerNameChange: (String) -> Unit,
     onPaymentMethodSelected: (String) -> Unit,
     onClearCartClick: () -> Unit,
@@ -1946,6 +1991,75 @@ private fun ActiveOrderRightPanel(
                             contentDescription = "Ubah Jumlah Tamu",
                             tint = KasaMuted,
                             modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+
+                // Manual 3D Seat Assignment Row (Dine-In only)
+                val hasFloorSeat = stage.floorTableId != null && !stage.tableLabelSnapshot.isNullOrBlank()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (hasFloorSeat) Color(0xFFECFDF5) else Color.White)
+                        .border(
+                            width = 1.dp,
+                            color = if (hasFloorSeat) KasaAccent else KasaLine,
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                        .clickable(enabled = !isProcessing) { onPickFloorSeatClick() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined._3dRotation,
+                            contentDescription = null,
+                            tint = if (hasFloorSeat) KasaAccent else KasaMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "POSISI DUDUK 3D",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (hasFloorSeat) KasaAccent else KasaMuted,
+                                letterSpacing = 0.6.sp
+                            )
+                            Text(
+                                text = if (hasFloorSeat) {
+                                    stage.tableLabelSnapshot.orEmpty()
+                                } else {
+                                    "Belum pilih meja 3D"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (hasFloorSeat) KasaAccent else KasaInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (hasFloorSeat) KasaAccent else KasaInk)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (hasFloorSeat) "UBAH" else "PILIH",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.6.sp,
+                            color = Color.White
                         )
                     }
                 }
@@ -3308,6 +3422,529 @@ private fun TakeAwayVerificationDialog(
                                 letterSpacing = 0.6.sp,
                                 color = Color.White
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun FloorSeatPickerDialog(
+    cashierTableName: String,
+    orderNumberLabel: String,
+    currentOrderId: String?,
+    currentFloorTableId: Int?,
+    occupiedFloorTableByTableId: Map<Int, DiningOrderWithItems>,
+    floorPlanCacheManager: FloorPlan3DCacheManager?,
+    isProcessing: Boolean,
+    onDismiss: () -> Unit,
+    onAssignSeat: (designId: Int, table: CachedFloorTable3D) -> Unit,
+    onClearSeat: () -> Unit
+) {
+    val context = LocalContext.current
+
+    var isLoaded by remember { mutableStateOf(false) }
+    var cachedDesignId by remember { mutableStateOf<Int?>(null) }
+    var cachedDesignName by remember { mutableStateOf<String?>(null) }
+    var cachedDesignVersion by remember { mutableStateOf<Int?>(null) }
+    var sceneHtml by remember { mutableStateOf<String?>(null) }
+    var floorTables by remember { mutableStateOf<List<CachedFloorTable3D>>(emptyList()) }
+    var selectedTableId by remember(currentFloorTableId) { mutableStateOf(currentFloorTableId) }
+    var isWebViewPageFinished by remember { mutableStateOf(false) }
+
+    LaunchedEffect(floorPlanCacheManager) {
+        val loaded = withContext(Dispatchers.IO) {
+            val cachedPlan = floorPlanCacheManager?.loadCachedFloorPlan()
+            val designId = floorPlanCacheManager?.getCachedDesignId() ?: cachedPlan?.designId
+            val tables = floorPlanCacheManager?.loadCachedTables().orEmpty()
+            val html = cachedPlan?.html ?: context.assets.open("3d-table/index.html")
+                .bufferedReader()
+                .use { it.readText() }
+            Triple(Triple(designId, cachedPlan?.name, cachedPlan?.version), tables, html)
+        }
+        cachedDesignId = loaded.first.first
+        cachedDesignName = loaded.first.second
+        cachedDesignVersion = loaded.first.third
+        floorTables = loaded.second
+        sceneHtml = loaded.third
+        isLoaded = true
+    }
+
+    val webView = remember {
+        WebView(context).apply {
+            setBackgroundColor(android.graphics.Color.parseColor("#EFECE6"))
+            overScrollMode = View.OVER_SCROLL_NEVER
+
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                allowFileAccess = true
+                cacheMode = WebSettings.LOAD_DEFAULT
+                setSupportZoom(false)
+                builtInZoomControls = false
+                displayZoomControls = false
+                mediaPlaybackRequiresUserGesture = false
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                isForceDarkAllowed = false
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                settings.isAlgorithmicDarkeningAllowed = false
+            }
+
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    isWebViewPageFinished = true
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                    val msg = consoleMessage ?: return false
+                    val formatted = "${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})"
+                    when (msg.messageLevel()) {
+                        ConsoleMessage.MessageLevel.ERROR -> Log.e("FloorSeatPickerWebView", formatted)
+                        ConsoleMessage.MessageLevel.WARNING -> Log.w("FloorSeatPickerWebView", formatted)
+                        else -> Log.d("FloorSeatPickerWebView", formatted)
+                    }
+                    return true
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(isLoaded, sceneHtml) {
+        val html = sceneHtml
+        if (isLoaded && !html.isNullOrBlank()) {
+            isWebViewPageFinished = false
+            webView.loadDataWithBaseURL(
+                "https://appassets.androidplatform.net/",
+                html,
+                "text/html",
+                "utf-8",
+                null
+            )
+        }
+    }
+
+    LaunchedEffect(isWebViewPageFinished, floorTables, occupiedFloorTableByTableId, selectedTableId) {
+        if (!isWebViewPageFinished) return@LaunchedEffect
+
+        val statsObj = JSONObject()
+        floorTables.forEach { table ->
+            val occupied = occupiedFloorTableByTableId[table.id]
+            if (occupied != null) {
+                statsObj.put(
+                    table.tableNumber.toString(),
+                    JSONObject().put("orderCount", 1)
+                )
+            }
+        }
+        val statsMessage = JSONObject()
+            .put("type", "SYNC_TABLE_STATS")
+            .put("stats", statsObj)
+            .toString()
+
+        val selectedTableNumber = floorTables.firstOrNull { it.id == selectedTableId }?.tableNumber
+        val highlightMessage = JSONObject()
+            .put("type", "HIGHLIGHT_TABLE")
+            .put("tableNumber", selectedTableNumber ?: JSONObject.NULL)
+            .toString()
+
+        val script = "window.postMessage($statsMessage, '*'); window.postMessage($highlightMessage, '*');"
+        webView.evaluateJavascript(script, null)
+    }
+
+    DisposableEffect(webView) {
+        onDispose {
+            webView.stopLoading()
+            webView.destroy()
+        }
+    }
+
+    val selectedTable = floorTables.firstOrNull { it.id == selectedTableId }
+    val canSaveSelection = selectedTable != null &&
+        cachedDesignId != null &&
+        (occupiedFloorTableByTableId[selectedTable.id]?.order?.id.let { it == null || it == currentOrderId }) &&
+        !isProcessing
+
+    Dialog(
+        onDismissRequest = { if (!isProcessing) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, KasaInk),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .fillMaxHeight(0.88f)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Pilih Posisi Duduk 3D",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KasaInk
+                        )
+                        val designSubtitle = if (cachedDesignVersion != null && !cachedDesignName.isNullOrBlank()) {
+                            " • Floor Design v$cachedDesignVersion ($cachedDesignName)"
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = "$cashierTableName • $orderNumberLabel$designSubtitle",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = KasaMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { if (!isProcessing) onDismiss() },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Tutup",
+                            tint = KasaInk
+                        )
+                    }
+                }
+
+                HorizontalDivider(thickness = 1.dp, color = KasaLine)
+
+                // Split Body: 55% 3D Preview / 45% Seat Picker List
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    // Left Panel — 3D WebView Preview
+                    Box(
+                        modifier = Modifier
+                            .weight(0.55f)
+                            .fillMaxHeight()
+                            .background(Color(0xFFEFECE6)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!isLoaded) {
+                            CircularProgressIndicator(
+                                color = KasaInk,
+                                strokeWidth = 2.5.dp
+                            )
+                        } else {
+                            AndroidView(
+                                factory = { webView },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(KasaLine)
+                    )
+
+                    // Right Panel — Table List
+                    Column(
+                        modifier = Modifier
+                            .weight(0.45f)
+                            .fillMaxHeight()
+                            .background(KasaSurface)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color.White)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = "DAFTAR MEJA 3D (${floorTables.size})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = KasaInk,
+                                letterSpacing = 0.6.sp
+                            )
+                            Text(
+                                text = "Pilih meja tempat tamu duduk. Meja bertanda dipakai terkunci untuk Open Bill lain.",
+                                fontSize = 11.sp,
+                                color = KasaMuted
+                            )
+                        }
+
+                        HorizontalDivider(thickness = 1.dp, color = KasaLine)
+
+                        if (!isLoaded) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = KasaInk,
+                                    strokeWidth = 2.dp
+                                )
+                            }
+                        } else if (floorTables.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined._3dRotation,
+                                        contentDescription = null,
+                                        tint = KasaMuted,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                    Text(
+                                        text = "Belum ada denah 3D tersinkron",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = KasaInk,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = "Sync dulu di Settings → 3D Table agar daftar meja 3D muncul di sini.",
+                                        fontSize = 12.sp,
+                                        color = KasaMuted,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentPadding = PaddingValues(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(floorTables, key = { it.id }) { table ->
+                                    val occupiedBy = occupiedFloorTableByTableId[table.id]
+                                    val isOccupiedByOther = occupiedBy != null && occupiedBy.order.id != currentOrderId
+                                    val isSelected = selectedTableId == table.id && !isOccupiedByOther
+
+                                    val cardBg = when {
+                                        isSelected -> Color(0xFFECFDF5)
+                                        isOccupiedByOther -> Color(0xFFFFF7ED)
+                                        else -> Color.White
+                                    }
+                                    val cardBorder = when {
+                                        isSelected -> KasaAccent
+                                        isOccupiedByOther -> KasaOrange.copy(alpha = 0.6f)
+                                        else -> KasaLine
+                                    }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(cardBg)
+                                            .border(
+                                                width = if (isSelected) 2.dp else 1.dp,
+                                                color = cardBorder,
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .clickable(enabled = !isOccupiedByOther && !isProcessing) {
+                                                selectedTableId = table.id
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(
+                                                            when {
+                                                                isSelected -> KasaAccent
+                                                                isOccupiedByOther -> KasaOrange
+                                                                else -> KasaInk
+                                                            }
+                                                        )
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = table.code,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = Color.White
+                                                    )
+                                                }
+                                                Text(
+                                                    text = table.label,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = if (isOccupiedByOther) KasaOrangeDark else KasaInk,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "${table.zone} • ${table.seats} kursi",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = KasaMuted
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.width(8.dp))
+
+                                        when {
+                                            isOccupiedByOther -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(KasaOrangeBadge)
+                                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "Dipakai ${occupiedBy!!.order.tableName}",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = KasaOrangeDark
+                                                    )
+                                                }
+                                            }
+                                            isSelected -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(KasaAccent)
+                                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "DIPILIH",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = Color.White
+                                                    )
+                                                }
+                                            }
+                                            else -> {
+                                                Text(
+                                                    text = "Tersedia",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = KasaAccent
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(thickness = 1.dp, color = KasaLine)
+
+                        // Action Footer
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color.White)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (currentFloorTableId != null) {
+                                OutlinedButton(
+                                    onClick = onClearSeat,
+                                    enabled = !isProcessing,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, KasaDanger.copy(alpha = 0.6f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(40.dp)
+                                ) {
+                                    Text(
+                                        text = "LEPAS POSISI 3D",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = KasaDanger,
+                                        letterSpacing = 0.5.sp
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onDismiss,
+                                    enabled = !isProcessing,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, KasaLine),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                ) {
+                                    Text(
+                                        text = "BATAL",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = KasaMuted
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        val table = selectedTable ?: return@Button
+                                        val designId = cachedDesignId ?: return@Button
+                                        onAssignSeat(designId, table)
+                                    },
+                                    enabled = canSaveSelection,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = KasaAccent,
+                                        disabledContainerColor = KasaDisabledBg
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1.5f)
+                                        .height(44.dp)
+                                ) {
+                                    Text(
+                                        text = if (isProcessing) "MENYIMPAN..." else "SIMPAN POSISI",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.6.sp,
+                                        color = Color.White
+                                    )
+                                }
+                            }
                         }
                     }
                 }

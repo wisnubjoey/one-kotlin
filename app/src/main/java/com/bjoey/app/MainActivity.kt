@@ -19,9 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.bjoey.app.data.FloorPlan3DCacheManager
 import com.bjoey.app.data.ServerConfigManager
 import com.bjoey.app.data.local.AppDatabase
 import com.bjoey.app.data.local.entity.StartedShiftSession
+import com.bjoey.app.network.FloorPlanSyncManager
 import com.bjoey.app.network.ShiftSyncManager
 import com.bjoey.app.network.SyncResult
 import com.bjoey.app.ui.DashboardScreen
@@ -50,6 +52,11 @@ class MainActivity : ComponentActivity() {
         val shiftSyncManager = ShiftSyncManager(
             serverConfigManager = serverConfigManager,
             database = database
+        )
+        val floorPlanCacheManager = FloorPlan3DCacheManager(applicationContext)
+        val floorPlanSyncManager = FloorPlanSyncManager(
+            serverConfigManager = serverConfigManager,
+            cacheManager = floorPlanCacheManager
         )
 
         setContent {
@@ -112,28 +119,39 @@ class MainActivity : ComponentActivity() {
                             // Auto-sync heartbeat is PAUSED by default
                             var isPaused by remember { mutableStateOf(true) }
                             var isSyncing by remember { mutableStateOf(false) }
+                            var pendingSyncAfterFinish by remember { mutableStateOf(false) }
                             var logHistory by remember { mutableStateOf<List<SyncLogItem>>(emptyList()) }
 
                             fun performSync() {
-                                if (isSyncing) return
+                                if (isSyncing) {
+                                    pendingSyncAfterFinish = true
+                                    return
+                                }
                                 isSyncing = true
                                 coroutineScope.launch {
-                                    val result: SyncResult = shiftSyncManager.syncShiftSession(currentSession)
-                                    val currentClock = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                                    try {
+                                        val result: SyncResult = shiftSyncManager.syncShiftSession(currentSession)
+                                        val currentClock = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
 
-                                    isOnline = result.isSuccess
-                                    if (result.isSuccess) {
-                                        lastSyncTime = currentClock
+                                        isOnline = result.isSuccess
+                                        if (result.isSuccess) {
+                                            lastSyncTime = currentClock
+                                        }
+
+                                        val newLog = SyncLogItem(
+                                            timestamp = currentClock,
+                                            isSuccess = result.isSuccess,
+                                            summary = result.summary,
+                                            detail = result.logMessage
+                                        )
+                                        logHistory = (listOf(newLog) + logHistory).take(10)
+                                    } finally {
+                                        isSyncing = false
+                                        if (pendingSyncAfterFinish) {
+                                            pendingSyncAfterFinish = false
+                                            performSync()
+                                        }
                                     }
-
-                                    val newLog = SyncLogItem(
-                                        timestamp = currentClock,
-                                        isSuccess = result.isSuccess,
-                                        summary = result.summary,
-                                        detail = result.logMessage
-                                    )
-                                    logHistory = (listOf(newLog) + logHistory).take(10)
-                                    isSyncing = false
                                 }
                             }
 
@@ -180,6 +198,9 @@ class MainActivity : ComponentActivity() {
                                 }
                                 showThreeDTableScreen -> {
                                     ThreeDTableScreen(
+                                        floorPlanSyncManager = floorPlanSyncManager,
+                                        floorPlanCacheManager = floorPlanCacheManager,
+                                        baseUrl = baseUrl,
                                         onBackClick = { showThreeDTableScreen = false }
                                     )
                                 }
@@ -238,7 +259,9 @@ class MainActivity : ComponentActivity() {
                                         onOpenMonitorClick = { showMonitorScreen = true },
                                         onOpenSettingsClick = { showSettingsScreen = true },
                                         onOpenMenuClick = { showMenuScreen = true },
-                                        onLockClick = handleLockClick
+                                        onLockClick = handleLockClick,
+                                        floorPlanCacheManager = floorPlanCacheManager,
+                                        onOrderSyncNeeded = { performSync() }
                                     )
                                 }
                             }
